@@ -64,7 +64,7 @@ function spawnGate(seed) {
 
 function rollHp() { return 10 + Math.floor(g.t * 0.5) + Math.floor(Math.random() * 15); }
 function spawnEnemy(hp) {
-  g.enemies.push({x: 45 + Math.random() * (W - 90), y: -40, hp, max: hp, v: 60 + Math.random() * 30, flash: 0});
+  g.enemies.push({x: 45 + Math.random() * (W - 90), y: -40, hp, max: hp, v: 90 + Math.random() * 40, vx: (Math.random() < .5 ? -1 : 1) * (40 + Math.random() * 90), flash: 0});
 }
 
 // ---------- 게이트 판정 ----------
@@ -145,8 +145,8 @@ function update(dt) {
   // 적
   for (const e of g.enemies) {
     e.y += e.v * dt;
-    const dx = p.x - e.x;
-    e.x += Math.sign(dx) * Math.min(Math.abs(dx), 70 * dt);   // 플레이어를 향해 접근
+    e.x += e.vx * dt;                                      // 개체별 좌우 이동
+    if (e.x < 35 || e.x > W - 35) { e.vx = -e.vx; e.x = Math.max(35, Math.min(W - 35, e.x)); }
     for (const b of g.bullets)
       if (!b.hit && Math.abs(b.x - e.x) < 32 && Math.abs(b.y - e.y) < 32) { b.hit = true; e.hp--; e.flash = 0.06; burst(b.x, b.y, 2, '#ffeb3b', 160); }
     e.flash -= dt;
@@ -160,7 +160,7 @@ function update(dt) {
 
   // 게이트
   for (const gt of g.gates) {
-    gt.y += 120 * dt;
+    gt.y += 180 * dt;
     if (!gt.done && gt.y >= PY - 10) resolveGate(gt);
   }
   g.gates = g.gates.filter(gt => gt.y < H + 60);
@@ -206,7 +206,7 @@ function draw() {
   // 배경 (스크롤 레인)
   ctx.fillStyle = '#1a2236'; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#26314d'; ctx.lineWidth = 2;
-  const off = (g ? g.t * 120 : 0) % 80;
+  const off = (g ? g.t * 180 : 0) % 80;
   for (let y = -80 + off; y < H; y += 80) { ctx.beginPath(); ctx.moveTo(W / 2, y); ctx.lineTo(W / 2, y + 40); ctx.stroke(); }
 
   if (!g) { ctx.restore(); return; }
