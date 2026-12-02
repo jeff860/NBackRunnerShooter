@@ -33,7 +33,7 @@ function reset() {
     t: 0, score: 0, kills: 0,
     player: {x: W/2, tx: W/2, hp: 100, squad: 1},
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
-    fireT: 0, enemyT: 0, gateT: 1.5, seedLeft: 1,   // 시작 라인 기억용 도형 N개 먼저
+    fireT: 0, budget: 0, nextHp: 0, gateT: 1.5, seedLeft: 1,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: 1, win: [],             // 자극 기록, 현재 N, 최근 판정
     correct: 0, total: 0, streak: 0,
   };
@@ -62,8 +62,8 @@ function spawnGate(seed) {
   g.gates.push({y: -30, idx, isMatch, done: !!seed, seed: !!seed});
 }
 
-function spawnEnemy() {
-  const hp = 10 + Math.floor(g.t * 0.5) + Math.floor(Math.random() * 15);
+function rollHp() { return 10 + Math.floor(g.t * 0.5) + Math.floor(Math.random() * 15); }
+function spawnEnemy(hp) {
   g.enemies.push({x: 45 + Math.random() * (W - 90), y: -40, hp, max: hp, v: 60 + Math.random() * 30, flash: 0});
 }
 
@@ -116,15 +116,26 @@ function update(dt) {
   g.fireT -= dt;
   if (g.fireT <= 0) {
     g.fireT = 0.08;
-    for (let i = 0; i < p.squad; i++)
-      g.bullets.push({x: p.x + (i - (p.squad - 1) / 2) * spacing(), y: PY - 40});
+    let tgt = null, best = 1e9;                       // 가장 가까운 적 자동 조준
+    for (const e of g.enemies) {
+      const d = Math.hypot(e.x - p.x, e.y - PY);
+      if (e.y > 0 && e.y < PY - 40 && d < best) { best = d; tgt = e; }
+    }
+    for (let i = 0; i < p.squad; i++) {
+      const x = p.x + (i - (p.squad - 1) / 2) * spacing(), y = PY - 40;
+      let dx = 0, dy = -1;
+      if (tgt) { const l = Math.hypot(tgt.x - x, tgt.y - y) || 1; dx = (tgt.x - x) / l; dy = (tgt.y - y) / l; }
+      g.bullets.push({x, y, vx: dx * 800, vy: dy * 800});
+    }
   }
-  g.bullets.forEach(b => b.y -= 800 * dt);
-  g.bullets = g.bullets.filter(b => b.y > -10);
+  g.bullets.forEach(b => { b.x += b.vx * dt; b.y += b.vy * dt; });
+  g.bullets = g.bullets.filter(b => b.y > -10 && b.y < H && b.x > -10 && b.x < W + 10);
 
   // 스폰
-  g.enemyT -= dt;
-  if (g.enemyT <= 0) { spawnEnemy(); g.enemyT = Math.max(0.7, 2.0 - g.t / 90); }
+  // 적 총량 = 발사되는 총알 수의 85% (다음 문제까지 다 못 잡을 만큼 몰리지 않게)
+  g.budget = Math.min(g.budget + 0.85 * p.squad / 0.08 * dt, 200);
+  if (!g.nextHp) g.nextHp = rollHp();
+  if (g.budget >= g.nextHp) { g.budget -= g.nextHp; spawnEnemy(g.nextHp); g.nextHp = rollHp(); }
   g.gateT -= dt;
   if (g.gateT <= 0) {
     if (g.seedLeft > 0) { spawnGate(true); g.seedLeft--; g.gateT = g.seedLeft > 0 ? 3 : 7; }
@@ -228,7 +239,10 @@ function draw() {
 
   // 총알
   ctx.fillStyle = '#ffeb3b';
-  for (const b of g.bullets) ctx.fillRect(b.x - 3, b.y - 12, 6, 20);
+  for (const b of g.bullets) {
+    ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(Math.atan2(b.vy, b.vx) + Math.PI / 2);
+    ctx.fillRect(-3, -10, 6, 20); ctx.restore();
+  }
 
   // 플레이어 분대
   const p = g.player;
