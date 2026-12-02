@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>N-Back Runner Shooter</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b0f1a;overflow:hidden;touch-action:none}
+  body{display:flex;justify-content:center;align-items:center}
+  canvas{height:100vh;max-width:100vw;aspect-ratio:480/800;background:#1a2236}
+</style>
+</head>
+<body>
+<canvas id="c" width="480" height="800"></canvas>
+<script>
+const W = 480, H = 800, PY = 690;          // 캔버스 크기, 플레이어 y
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+
+// 자극: 모양+색 조합 6종
+const SYMS = [
+  {shape:'circle',   color:'#ff5252'},
+  {shape:'square',   color:'#4fc3f7'},
+  {shape:'triangle', color:'#ffd740'},
+  {shape:'star',     color:'#69f0ae'},
+  {shape:'diamond',  color:'#ea80fc'},
+  {shape:'hex',      color:'#ff9100'},
+];
+
+let mode = 'title', g;
+
+function reset() {
+  g = {
+    t: 0, score: 0, kills: 0,
+    player: {x: W/2, tx: W/2, hp: 5, squad: 3},
+    bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
+    fireT: 0, enemyT: 0, gateT: 5,       // 첫 게이트는 5초 뒤
+    hist: [], N: 1, win: [],             // 자극 기록, 현재 N, 최근 판정
+    correct: 0, total: 0, streak: 0,
+  };
+}
+
+// ---------- 입력 ----------
+const keys = {};
+addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') click(); });
+addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+function px(e) { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; }
+cv.addEventListener('pointermove', e => { if (mode === 'play') g.player.tx = px(e); });
+cv.addEventListener('pointerdown', e => { if (mode === 'play') g.player.tx = px(e); else click(); });
+function click() { if (mode !== 'play') { reset(); mode = 'play'; } }
+
+// ---------- 스폰 ----------
+function spawnGate() {
+  const n = g.N, h = g.hist;
+  let idx, isMatch = false;
+  if (h.length >= n && Math.random() < 0.4) { idx = h[h.length - n]; isMatch = true; }
+  else {
+    do idx = Math.floor(Math.random() * SYMS.length);
+    while (h.length >= n && idx === h[h.length - n]);   // 우연한 일치 방지
+  }
+  h.push(idx);
+  g.gates.push({y: -30, idx, isMatch, done: false});
+}
+
+function spawnEnemy() {
+  const hp = 10 + Math.floor(g.t * 0.5) + Math.floor(Math.random() * 15);
+  g.enemies.push({x: 45 + Math.random() * (W - 90), y: -40, hp, max: hp, v: 60 + Math.random() * 30, flash: 0});
+}
+
+// ---------- 게이트 판정 ----------
+function resolveGate(gt) {
+  gt.done = true;
+  const pickMatch = g.player.x < W / 2;           // 왼쪽 = 일치, 오른쪽 = 불일치
+  const ok = pickMatch === gt.isMatch;
+  g.total++;
+  g.win.push(ok);
+  if (ok) {
+    g.correct++; g.streak++; g.score += 100 + g.streak * 10;
+    g.player.squad = Math.min(10, g.player.squad + 1);
+    float('+1 병력', '#69f0ae');
+  } else {
+    g.streak = 0;
+    g.player.squad = Math.max(1, g.player.squad - 2);
+    g.player.hp--;
+    float('오답! -2 병력', '#ff5252');
+  }
+  if (g.win.length >= 6) {                          // 6회마다 N 조정
+    const acc = g.win.filter(Boolean).length;
+    if (acc >= 5 && g.N < 4) { g.N++; float('N-Back ' + g.N + ' 상승!', '#ffd740'); }
+    else if (acc <= 3 && g.N > 1) { g.N--; float('N-Back ' + g.N + ' 하락', '#4fc3f7'); }
+    g.win = [];
+  }
+  if (g.player.hp <= 0) mode = 'over';
+}
+
+function spacing() { return Math.min(30, 270 / g.player.squad); }
+function burst(x, y, n, color, sp) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 7, v = sp * (0.3 + Math.random() * 0.7);
+    g.parts.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.3 + Math.random() * 0.4, size: 2 + Math.random() * 4, color});
+  }
+}
+function float(text, color) { g.floats.push({text, color, y: PY - 60, life: 1.2}); }
+
+// ---------- 업데이트 ----------
+function update(dt) {
+  g.t += dt;
+  const p = g.player;
+  if (keys['arrowleft'] || keys['a']) p.tx -= 320 * dt;
+  if (keys['arrowright'] || keys['d']) p.tx += 320 * dt;
+  p.tx = Math.max(20, Math.min(W - 20, p.tx));
+  p.x += (p.tx - p.x) * Math.min(1, dt * 14);
+
+  // 자동 사격
+  g.fireT -= dt;
+  if (g.fireT <= 0) {
+    g.fireT = 0.08;
+    for (let i = 0; i < p.squad; i++)
+      g.bullets.push({x: p.x + (i - (p.squad - 1) / 2) * spacing(), y: PY - 40});
+  }
+  g.bullets.forEach(b => b.y -= 800 * dt);
+  g.bullets = g.bullets.filter(b => b.y > -10);
+
+  // 스폰
+  g.enemyT -= dt;
+  if (g.enemyT <= 0) { spawnEnemy(); g.enemyT = Math.max(0.7, 2.0 - g.t / 90); }
+  g.gateT -= dt;
+  if (g.gateT <= 0) { spawnGate(); g.gateT = 7; }  // 게이트는 한 번에 하나만 화면에 존재
+
+  // 적
+  for (const e of g.enemies) {
+    e.y += e.v * dt;
+    for (const b of g.bullets)
+      if (!b.hit && Math.abs(b.x - e.x) < 32 && Math.abs(b.y - e.y) < 32) { b.hit = true; e.hp--; e.flash = 0.06; burst(b.x, b.y, 2, '#ffeb3b', 160); }
+    e.flash -= dt;
+    if (e.y > PY - 30 && e.hp > 0) { e.hp = 0; e.escaped = true; p.hp--; g.shake = 0.4; burst(e.x, e.y, 30, '#ff5252', 300); float('피격!', '#ff5252'); }
+  }
+  g.bullets = g.bullets.filter(b => !b.hit);
+  for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; g.shake = Math.max(g.shake, 0.15); burst(e.x, e.y, 36, '#ff9100', 380); burst(e.x, e.y, 14, '#fff', 450); g.parts.push({ring: true, x: e.x, y: e.y, r: 20, life: 0.3}); }
+  g.enemies = g.enemies.filter(e => e.hp > 0);
+  if (p.hp <= 0) mode = 'over';
+
+  // 게이트
+  for (const gt of g.gates) {
+    gt.y += 120 * dt;
+    if (!gt.done && gt.y >= PY - 10) resolveGate(gt);
+  }
+  g.gates = g.gates.filter(gt => gt.y < H + 60);
+
+  g.shake = Math.max(0, g.shake - dt);
+  for (const q of g.parts) { q.life -= dt; if (q.ring) q.r += 260 * dt; else { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.96; q.vy *= 0.96; } }
+  g.parts = g.parts.filter(q => q.life > 0);
+  g.floats.forEach(f => { f.life -= dt; f.y -= 40 * dt; });
+  g.floats = g.floats.filter(f => f.life > 0);
+}
+
+// ---------- 그리기 ----------
+function drawSym(idx, x, y, r) {
+  const s = SYMS[idx];
+  ctx.fillStyle = s.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+  ctx.beginPath();
+  const poly = (n, rot, inner) => {
+    for (let i = 0; i < n * (inner ? 2 : 1); i++) {
+      const rr = inner && i % 2 ? r * 0.45 : r;
+      const a = rot + i * Math.PI * 2 / (n * (inner ? 2 : 1));
+      i ? ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+  };
+  switch (s.shape) {
+    case 'circle': ctx.arc(x, y, r, 0, 7); break;
+    case 'square': ctx.rect(x - r * .85, y - r * .85, r * 1.7, r * 1.7); break;
+    case 'triangle': poly(3, -Math.PI / 2); break;
+    case 'star': poly(5, -Math.PI / 2, true); break;
+    case 'diamond': poly(4, -Math.PI / 2); break;
+    case 'hex': poly(6, 0); break;
+  }
+  ctx.fill(); ctx.stroke();
+}
+
+function text(t, x, y, size, color, align = 'center') {
+  ctx.font = `bold ${size}px sans-serif`; ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(t, x, y);
+}
+
+function draw() {
+  ctx.save();
+  if (g && g.shake > 0) ctx.translate((Math.random() - .5) * g.shake * 30, (Math.random() - .5) * g.shake * 30);
+  // 배경 (스크롤 레인)
+  ctx.fillStyle = '#1a2236'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#26314d'; ctx.lineWidth = 2;
+  const off = (g ? g.t * 120 : 0) % 80;
+  for (let y = -80 + off; y < H; y += 80) { ctx.beginPath(); ctx.moveTo(W / 2, y); ctx.lineTo(W / 2, y + 40); ctx.stroke(); }
+
+  if (!g) { ctx.restore(); return; }
+
+  // 게이트
+  for (const gt of g.gates) {
+    ctx.fillStyle = 'rgba(79,195,247,.28)'; ctx.fillRect(0, gt.y - 20, W / 2, 40);
+    ctx.fillStyle = 'rgba(255,82,82,.28)';  ctx.fillRect(W / 2, gt.y - 20, W / 2, 40);
+    text('일치', W / 4, gt.y + 8, 22, '#4fc3f7');
+    text('불일치', W * 3 / 4, gt.y + 8, 22, '#ff5252');
+    ctx.fillStyle = '#0b0f1a'; ctx.fillRect(W / 2 - 34, gt.y - 90, 68, 68);
+    drawSym(gt.idx, W / 2, gt.y - 56, 24);
+  }
+
+  // 적
+  for (const e of g.enemies) {
+    ctx.fillStyle = e.flash > 0 ? '#fff' : '#b02a38'; ctx.beginPath(); ctx.arc(e.x, e.y, 30, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#ff8a80'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = '#300'; ctx.fillRect(e.x - 28, e.y - 44, 56, 6);
+    ctx.fillStyle = '#ff5252'; ctx.fillRect(e.x - 28, e.y - 44, 56 * e.hp / e.max, 6);
+    text(e.hp, e.x, e.y + 8, 24, e.flash > 0 ? '#b02a38' : '#fff');
+  }
+
+  // 총알
+  ctx.fillStyle = '#ffeb3b';
+  for (const b of g.bullets) ctx.fillRect(b.x - 3, b.y - 12, 6, 20);
+
+  // 플레이어 분대
+  const p = g.player;
+  for (let i = 0; i < p.squad; i++) {
+    ctx.fillStyle = '#4fc3f7';
+    ctx.beginPath(); ctx.arc(p.x + (i - (p.squad - 1) / 2) * spacing(), PY + (i % 2) * 14, 21, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#e1f5fe'; ctx.lineWidth = 3; ctx.stroke();
+  }
+
+  // 파티클
+  for (const q of g.parts) {
+    ctx.globalAlpha = Math.min(1, q.life * 2.5);
+    if (q.ring) { ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, 7); ctx.stroke(); }
+    else { ctx.fillStyle = q.color; ctx.fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size); }
+  }
+  ctx.globalAlpha = 1;
+
+  // 떠오르는 텍스트
+  for (const f of g.floats) { ctx.globalAlpha = Math.min(1, f.life); text(f.text, p.x, f.y, 20, f.color); ctx.globalAlpha = 1; }
+
+  // HUD
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, W, 44);
+  text('점수 ' + g.score, 12, 29, 20, '#fff', 'left');
+  text('N-Back: ' + g.N, W / 2, 29, 22, '#ffd740');
+  text('♥'.repeat(Math.max(0, p.hp)), W - 12, 29, 20, '#ff5252', 'right');
+  text(`${g.N}번 전 게이트와 같으면 왼쪽(일치), 다르면 오른쪽(불일치)`, W / 2, H - 12, 13, '#9fb0d0');
+  ctx.restore();
+}
+
+function overlay(title, lines) {
+  ctx.fillStyle = 'rgba(0,0,0,.72)'; ctx.fillRect(0, 0, W, H);
+  text(title, W / 2, 250, 34, '#ffd740');
+  lines.forEach((l, i) => text(l, W / 2, 310 + i * 30, 17, '#e0e8ff'));
+  text('클릭 / Space 로 시작', W / 2, 310 + lines.length * 30 + 40, 20, '#69f0ae');
+}
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
+  if (mode === 'play') update(dt);
+  draw();
+  if (mode === 'title') overlay('N-BACK RUNNER', [
+    '달리면서 자동 사격! 적을 막으세요.',
+    '게이트 위의 도형이 N번 전 게이트와 같으면',
+    '왼쪽(일치), 다르면 오른쪽(불일치)으로 통과.',
+    '정답: 병력 +1  /  오답: 병력 -2, 체력 -1',
+    '이동: 마우스·터치 드래그 또는 ← → (A / D)',
+    '성적에 따라 N이 자동으로 오르내립니다.']);
+  if (mode === 'over') overlay('GAME OVER', [
+    `점수 ${g.score}   처치 ${g.kills}`,
+    `N-Back 최종 ${g.N}   정답 ${g.correct}/${g.total}`]);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
