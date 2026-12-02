@@ -31,7 +31,7 @@ let mode = 'title', g;
 function reset() {
   g = {
     t: 0, score: 0, kills: 0,
-    player: {x: W/2, tx: W/2, hp: 5, squad: 3},
+    player: {x: W/2, tx: W/2, hp: 100, squad: 1},
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
     fireT: 0, enemyT: 0, gateT: 1.5, seedLeft: 1,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: 1, win: [],             // 자극 기록, 현재 N, 최근 판정
@@ -77,12 +77,13 @@ function resolveGate(gt) {
   if (ok) {
     g.correct++; g.streak++; g.score += 100 + g.streak * 10;
     g.player.squad = Math.min(10, g.player.squad + 1);
-    float('+1 병력', '#69f0ae');
+    g.player.hp += 20;
+    float('+20점 병력 추가', '#69f0ae');
   } else {
     g.streak = 0;
     g.player.squad = Math.max(1, g.player.squad - 2);
-    g.player.hp--;
-    float('오답! -2 병력', '#ff5252');
+    g.player.hp -= 20;
+    float('오답! -20점', '#ff5252');
   }
   if (g.win.length >= 6) {                          // 6회마다 N 조정
     const acc = g.win.filter(Boolean).length;
@@ -106,10 +107,10 @@ function float(text, color) { g.floats.push({text, color, y: PY - 60, life: 1.2}
 function update(dt) {
   g.t += dt;
   const p = g.player;
-  if (keys['arrowleft'] || keys['a']) p.tx -= 320 * dt;
-  if (keys['arrowright'] || keys['d']) p.tx += 320 * dt;
+  if (keys['arrowleft'] || keys['a']) p.tx -= 700 * dt;
+  if (keys['arrowright'] || keys['d']) p.tx += 700 * dt;
   p.tx = Math.max(20, Math.min(W - 20, p.tx));
-  p.x += (p.tx - p.x) * Math.min(1, dt * 14);
+  p.x += (p.tx - p.x) * Math.min(1, dt * 28);
 
   // 자동 사격
   g.fireT -= dt;
@@ -133,10 +134,13 @@ function update(dt) {
   // 적
   for (const e of g.enemies) {
     e.y += e.v * dt;
+    const dx = p.x - e.x;
+    e.x += Math.sign(dx) * Math.min(Math.abs(dx), 70 * dt);   // 플레이어를 향해 접근
     for (const b of g.bullets)
       if (!b.hit && Math.abs(b.x - e.x) < 32 && Math.abs(b.y - e.y) < 32) { b.hit = true; e.hp--; e.flash = 0.06; burst(b.x, b.y, 2, '#ffeb3b', 160); }
     e.flash -= dt;
-    if (e.y > PY - 30 && e.hp > 0) { e.hp = 0; e.escaped = true; p.hp--; g.shake = 0.4; burst(e.x, e.y, 30, '#ff5252', 300); float('피격!', '#ff5252'); }
+    if (e.y > PY - 50 && e.hp > 0 && Math.abs(e.x - p.x) < 40 + (p.squad - 1) * spacing() / 2) { p.hp -= e.hp; float('-' + e.hp + '점', '#ff5252'); e.hp = 0; e.escaped = true; g.shake = 0.4; burst(e.x, e.y, 30, '#ff5252', 300); }
+    else if (e.y > H + 40) e.hp = 0, e.escaped = true;
   }
   g.bullets = g.bullets.filter(b => !b.hit);
   for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; g.shake = Math.max(g.shake, 0.15); burst(e.x, e.y, 36, '#ff9100', 380); burst(e.x, e.y, 14, '#fff', 450); g.parts.push({ring: true, x: e.x, y: e.y, r: 20, life: 0.3}); }
@@ -249,7 +253,7 @@ function draw() {
   ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, W, 44);
   text('점수 ' + g.score, 12, 29, 20, '#fff', 'left');
   text('N-Back: ' + g.N, W / 2, 29, 22, '#ffd740');
-  text('♥'.repeat(Math.max(0, p.hp)), W - 12, 29, 20, '#ff5252', 'right');
+  text(Math.max(0, p.hp) + '점', W - 12, 29, 22, '#ff5252', 'right');
   text(`${g.N}번 전 게이트와 같으면 왼쪽(일치), 다르면 오른쪽(불일치)`, W / 2, H - 12, 13, '#9fb0d0');
   ctx.restore();
 }
@@ -269,7 +273,7 @@ function frame(now) {
     '달리면서 자동 사격! 적을 막으세요.',
     '게이트 위의 도형이 N번 전 게이트와 같으면',
     '왼쪽(일치), 다르면 오른쪽(불일치)으로 통과.',
-    '정답: 병력 +1  /  오답: 병력 -2, 체력 -1',
+    '정답: +20점 & 병력 +1  /  오답: -20점, 병력 -2',
     '이동: 마우스·터치 드래그 또는 ← → (A / D)',
     '성적에 따라 N이 자동으로 오르내립니다.']);
   if (mode === 'over') overlay('GAME OVER', [
