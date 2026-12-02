@@ -33,7 +33,7 @@ function reset() {
     t: 0, score: 0, kills: 0,
     player: {x: W/2, tx: W/2, hp: 5, squad: 3},
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
-    fireT: 0, enemyT: 0, gateT: 5,       // 첫 게이트는 5초 뒤
+    fireT: 0, enemyT: 0, gateT: 1.5, seedLeft: 1,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: 1, win: [],             // 자극 기록, 현재 N, 최근 판정
     correct: 0, total: 0, streak: 0,
   };
@@ -49,16 +49,17 @@ cv.addEventListener('pointerdown', e => { if (mode === 'play') g.player.tx = px(
 function click() { if (mode !== 'play') { reset(); mode = 'play'; } }
 
 // ---------- 스폰 ----------
-function spawnGate() {
+function spawnGate(seed) {
   const n = g.N, h = g.hist;
   let idx, isMatch = false;
-  if (h.length >= n && Math.random() < 0.4) { idx = h[h.length - n]; isMatch = true; }
+  if (seed) idx = Math.floor(Math.random() * SYMS.length);
+  else if (h.length >= n && Math.random() < 0.4) { idx = h[h.length - n]; isMatch = true; }
   else {
     do idx = Math.floor(Math.random() * SYMS.length);
     while (h.length >= n && idx === h[h.length - n]);   // 우연한 일치 방지
   }
   h.push(idx);
-  g.gates.push({y: -30, idx, isMatch, done: false});
+  g.gates.push({y: -30, idx, isMatch, done: !!seed, seed: !!seed});
 }
 
 function spawnEnemy() {
@@ -124,7 +125,10 @@ function update(dt) {
   g.enemyT -= dt;
   if (g.enemyT <= 0) { spawnEnemy(); g.enemyT = Math.max(0.7, 2.0 - g.t / 90); }
   g.gateT -= dt;
-  if (g.gateT <= 0) { spawnGate(); g.gateT = 7; }  // 게이트는 한 번에 하나만 화면에 존재
+  if (g.gateT <= 0) {
+    if (g.seedLeft > 0) { spawnGate(true); g.seedLeft--; g.gateT = g.seedLeft > 0 ? 3 : 7; }
+    else { spawnGate(); g.gateT = 7; }
+  }  // 게이트는 한 번에 하나만 화면에 존재
 
   // 적
   for (const e of g.enemies) {
@@ -194,6 +198,13 @@ function draw() {
 
   // 게이트
   for (const gt of g.gates) {
+    if (gt.seed) {
+      ctx.fillStyle = 'rgba(255,215,64,.2)'; ctx.fillRect(0, gt.y - 20, W, 40);
+      text('기억하세요!', W / 2 + 110, gt.y + 8, 22, '#ffd740');
+      ctx.fillStyle = '#0b0f1a'; ctx.fillRect(W / 2 - 34, gt.y - 90, 68, 68);
+      drawSym(gt.idx, W / 2, gt.y - 56, 24);
+      continue;
+    }
     ctx.fillStyle = 'rgba(79,195,247,.28)'; ctx.fillRect(0, gt.y - 20, W / 2, 40);
     ctx.fillStyle = 'rgba(255,82,82,.28)';  ctx.fillRect(W / 2, gt.y - 20, W / 2, 40);
     text('일치', W / 4, gt.y + 8, 22, '#4fc3f7');
