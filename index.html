@@ -143,7 +143,7 @@ function update(dt) {
     else if (e.y > H + 40) e.hp = 0, e.escaped = true;
   }
   g.bullets = g.bullets.filter(b => !b.hit);
-  for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; g.shake = Math.max(g.shake, 0.15); burst(e.x, e.y, 36, '#ff9100', 380); burst(e.x, e.y, 14, '#fff', 450); g.parts.push({ring: true, x: e.x, y: e.y, r: 20, life: 0.3}); }
+  for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; burst(e.x, e.y, 36, '#ff9100', 380); burst(e.x, e.y, 14, '#fff', 450); g.parts.push({ring: true, x: e.x, y: e.y, r: 20, life: 0.3}); }
   g.enemies = g.enemies.filter(e => e.hp > 0);
   if (p.hp <= 0) mode = 'over';
 
@@ -191,7 +191,7 @@ function text(t, x, y, size, color, align = 'center') {
 
 function draw() {
   ctx.save();
-  if (g && g.shake > 0) ctx.translate((Math.random() - .5) * g.shake * 30, (Math.random() - .5) * g.shake * 30);
+  if (g && mode === 'play' && g.shake > 0) ctx.translate((Math.random() - .5) * g.shake * 30, (Math.random() - .5) * g.shake * 30);
   // 배경 (스크롤 레인)
   ctx.fillStyle = '#1a2236'; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#26314d'; ctx.lineWidth = 2;
@@ -236,6 +236,7 @@ function draw() {
     ctx.fillStyle = '#4fc3f7';
     ctx.beginPath(); ctx.arc(p.x + (i - (p.squad - 1) / 2) * spacing(), PY + (i % 2) * 14, 21, 0, 7); ctx.fill();
     ctx.strokeStyle = '#e1f5fe'; ctx.lineWidth = 3; ctx.stroke();
+    if (i === Math.floor((p.squad - 1) / 2)) text(Math.max(0, p.hp), p.x + (i - (p.squad - 1) / 2) * spacing(), PY + (i % 2) * 14 + 5, 15, '#06233a');
   }
 
   // 파티클
