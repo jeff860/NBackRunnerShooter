@@ -9,10 +9,57 @@
   body{position:fixed;top:0;left:0;width:100%;display:flex;justify-content:center;align-items:center}
   canvas{background:#1a2236}
   @supports (height:100dvh){body{height:100dvh}}
+  #menu{position:fixed;inset:0;display:flex;justify-content:center;align-items:center;font-family:sans-serif;color:#e0e8ff;overflow:auto;touch-action:pan-y}
+  #menu.hide{display:none}
+  .panel{width:min(86vw,340px);max-height:94%;overflow:auto;background:rgba(11,15,26,.94);border-radius:14px;padding:20px;box-sizing:border-box;text-align:center}
+  .panel h1{color:#ffd740;font-size:24px;margin:0 0 12px}
+  .panel p{font-size:13px;line-height:1.6;margin:8px 0}
+  .panel button,.panel input[type=text]{width:100%;box-sizing:border-box;font-size:17px;padding:11px;margin:6px 0;border-radius:8px;border:0}
+  .panel button{background:#2c3a5e;color:#fff;font-weight:bold;cursor:pointer}
+  .panel button.main,.panel button.on{background:#69f0ae;color:#06233a}
+  .panel label{display:block;text-align:left;margin:12px 0 2px;font-size:14px}
+  .panel input[type=range]{width:100%}
+  .row{display:flex;gap:8px}
+  .panel table{width:100%;font-size:13px;border-collapse:collapse}
+  .panel td{padding:4px;border-bottom:1px solid #26314d}
 </style>
 </head>
 <body>
 <canvas id="c" width="480" height="800"></canvas>
+<div id="menu">
+  <div class="panel" id="p-main">
+    <h1>N-BACK RUNNER</h1>
+    <p>달리면서 자동 사격! 적을 막으세요.<br>
+    게이트 위의 도형이 N번 전 게이트와 같으면<br>왼쪽(일치), 다르면 오른쪽(불일치)으로 통과.<br>
+    정답: +20점 &amp; 병력 +1 / 오답: -20점, 병력 -2<br>
+    이동: 마우스·터치 드래그 또는 ← → (A / D)</p>
+    <p id="who"></p>
+    <button class="main" id="b-start">시작</button>
+    <button id="b-set">설정</button>
+    <button id="b-rank">랭킹</button>
+  </div>
+  <div class="panel" id="p-set" hidden>
+    <h1>설정</h1>
+    <label for="s-nick">닉네임</label>
+    <input type="text" id="s-nick" maxlength="12" autocomplete="off">
+    <label for="s-fire">총알 발사 속도: <b id="s-fireval"></b></label>
+    <input type="range" id="s-fire" min="50" max="200" step="10">
+    <label>적 이동</label>
+    <div class="row">
+      <button id="m-side">좌우 이동 + 하강</button>
+      <button id="m-chase">나를 향해 하강</button>
+    </div>
+    <button class="main" id="b-save">저장</button>
+    <button id="b-back1">취소</button>
+  </div>
+  <div class="panel" id="p-rank" hidden>
+    <h1>랭킹</h1>
+    <div class="row"><button id="r-me">개인</button><button id="r-all">전체</button></div>
+    <p>이 기기에 저장된 기록 (상위 10개)</p>
+    <table id="r-list"></table>
+    <button id="b-back2">뒤로</button>
+  </div>
+</div>
 <script>
 const W = 480;                              // 캔버스 폭
 let H = 800, PY = 690;                      // 캔버스 높이, 플레이어 y (화면 비율에 맞춰 변함)
@@ -52,19 +99,103 @@ function reset() {
   };
 }
 
+// ---------- 저장 (IndexedDB, 닉네임별) ----------
+const DEFAULTS = {nick: 'Player', fire: 100, move: 'side'};
+let cfg = {...DEFAULTS}, db = null;
+const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const store = (name, rw) => db.transaction(name, rw ? 'readwrite' : 'readonly').objectStore(name);
+async function openDB() {
+  try {
+    const o = indexedDB.open('nback-runner', 1);
+    o.onupgradeneeded = () => {
+      o.result.createObjectStore('users', {keyPath: 'nick'});
+      o.result.createObjectStore('scores', {autoIncrement: true});
+      o.result.createObjectStore('meta');
+    };
+    db = await req(o);
+    const last = await req(store('meta').get('lastNick'));
+    if (last) cfg = {...DEFAULTS, ...await req(store('users').get(last))};
+  } catch (err) { console.warn('저장소를 사용할 수 없음', err); }
+  showPanel('main');
+}
+async function saveCfg() {
+  if (!db) return;
+  await req(store('users', true).put({...cfg}));
+  await req(store('meta', true).put(cfg.nick, 'lastNick'));
+}
+function saveScore() {
+  if (db) store('scores', true).add({nick: cfg.nick, score: g.score, N: g.N, date: new Date().toLocaleDateString('ko-KR')});
+}
+
+// ---------- 메뉴 ----------
+const $ = id => document.getElementById(id);
+let draft;                                       // 설정 화면에서 편집 중인 값
+function showPanel(name) {
+  $('menu').classList.toggle('hide', !name);
+  for (const n of ['main', 'set', 'rank']) $('p-' + n).hidden = n !== name;
+  $('who').textContent = '플레이어: ' + cfg.nick;
+}
+function fillSettings() {
+  $('s-nick').value = draft.nick;
+  $('s-fire').value = draft.fire;
+  $('s-fireval').textContent = draft.fire + '%' + (draft.fire === 100 ? ' (기본)' : '');
+  $('m-side').classList.toggle('on', draft.move === 'side');
+  $('m-chase').classList.toggle('on', draft.move === 'chase');
+}
+async function showRank(mine) {
+  $('r-me').classList.toggle('on', mine);
+  $('r-all').classList.toggle('on', !mine);
+  let list = db ? await req(store('scores').getAll()) : [];
+  if (mine) list = list.filter(x => x.nick === cfg.nick);
+  list.sort((a, b) => b.score - a.score);
+  const t = $('r-list'); t.textContent = '';
+  list.slice(0, 10).forEach((x, i) => {
+    const tr = t.insertRow();
+    for (const v of [i + 1, x.nick, x.score + '점', 'N' + x.N, x.date]) tr.insertCell().textContent = v;
+  });
+  if (!list.length) t.insertRow().insertCell().textContent = '아직 기록이 없습니다.';
+}
+function fullscreen() {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+}
+function start() { reset(); mode = 'play'; showPanel(null); document.activeElement.blur(); }
+function toMenu() {
+  if (mode !== 'over' || performance.now() - g.overAt < 800) return;   // 실수로 바로 넘어가지 않게
+  mode = 'title'; g = null; showPanel('main');
+}
+$('b-start').onclick = () => { if (matchMedia('(pointer:coarse)').matches) fullscreen(); start(); };
+$('b-set').onclick = () => { draft = {...cfg}; fillSettings(); showPanel('set'); };
+$('b-rank').onclick = () => { showPanel('rank'); showRank(true); };
+$('b-back1').onclick = $('b-back2').onclick = () => showPanel('main');
+$('r-me').onclick = () => showRank(true);
+$('r-all').onclick = () => showRank(false);
+$('s-fire').oninput = e => { draft.fire = +e.target.value; fillSettings(); };
+$('m-side').onclick = () => { draft.move = 'side'; fillSettings(); };
+$('m-chase').onclick = () => { draft.move = 'chase'; fillSettings(); };
+$('s-nick').onchange = async e => {              // 기존 닉네임이면 그 사람의 설정을 불러옴
+  draft.nick = e.target.value.trim() || DEFAULTS.nick;
+  const saved = db && await req(store('users').get(draft.nick));
+  if (saved) draft = {...DEFAULTS, ...saved};
+  fillSettings();
+};
+$('b-save').onclick = async () => {
+  draft.nick = $('s-nick').value.trim() || DEFAULTS.nick;
+  cfg = {...draft};
+  await saveCfg();
+  showPanel('main');
+};
+
 // ---------- 입력 ----------
 const keys = {};
-addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') click(); });
+addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') toMenu(); });
 addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
 function px(e) { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; }
 // 터치 기기는 탭할 때 전체 화면 (아이폰은 미지원이라 무시됨)
 cv.addEventListener('pointerup', e => {
-  if (e.pointerType === 'touch' && !document.fullscreenElement)
-    document.documentElement.requestFullscreen?.().catch(() => {});
+  if (e.pointerType === 'touch') fullscreen();
 });
 cv.addEventListener('pointermove', e => { if (mode === 'play') g.player.tx = px(e); });
-cv.addEventListener('pointerdown', e => { if (mode === 'play') g.player.tx = px(e); else click(); });
-function click() { if (mode !== 'play') { reset(); mode = 'play'; } }
+cv.addEventListener('pointerdown', e => { if (mode === 'play') g.player.tx = px(e); else toMenu(); });
 
 // ---------- 스폰 ----------
 function spawnGate(seed) {
@@ -133,7 +264,7 @@ function update(dt) {
   // 자동 사격
   g.fireT -= dt;
   if (g.fireT <= 0) {
-    g.fireT = 0.08;
+    g.fireT = 0.08 * 100 / cfg.fire;
     let tgt = null, best = 1e9;                       // 가장 가까운 적 자동 조준
     for (const e of g.enemies) {
       const d = Math.hypot(e.x - p.x, e.y - PY);
@@ -151,7 +282,7 @@ function update(dt) {
 
   // 스폰
   // 적 총량 = 발사되는 총알 수의 85% (다음 문제까지 다 못 잡을 만큼 몰리지 않게)
-  g.budget = Math.min(g.budget + 0.85 * p.squad / 0.08 * dt, 200);
+  g.budget = Math.min(g.budget + 0.85 * p.squad / 0.08 * cfg.fire / 100 * dt, 200);
   if (!g.nextHp) g.nextHp = rollHp();
   if (g.budget >= g.nextHp) { g.budget -= g.nextHp; spawnEnemy(g.nextHp); g.nextHp = rollHp(); }
   g.gateT -= dt;
@@ -163,8 +294,13 @@ function update(dt) {
   // 적
   for (const e of g.enemies) {
     e.y += e.v * dt;
-    e.x += e.vx * dt;                                      // 개체별 좌우 이동
-    if (e.x < 35 || e.x > W - 35) { e.vx = -e.vx; e.x = Math.max(35, Math.min(W - 35, e.x)); }
+    if (cfg.move === 'chase') {                            // 유저 쪽으로 오면서 하강
+      const dx = p.x - e.x;
+      e.x += Math.sign(dx) * Math.min(Math.abs(dx), Math.abs(e.vx) * dt);
+    } else {                                               // 개체별 좌우 이동
+      e.x += e.vx * dt;
+      if (e.x < 35 || e.x > W - 35) { e.vx = -e.vx; e.x = Math.max(35, Math.min(W - 35, e.x)); }
+    }
     for (const b of g.bullets)
       if (!b.hit && Math.abs(b.x - e.x) < 32 && Math.abs(b.y - e.y) < 32) { b.hit = true; e.hp--; e.flash = 0.06; burst(b.x, b.y, 2, '#ffeb3b', 160); }
     e.flash -= dt;
@@ -295,26 +431,21 @@ function overlay(title, lines) {
   ctx.fillStyle = 'rgba(0,0,0,.72)'; ctx.fillRect(0, 0, W, H);
   text(title, W / 2, 250, 34, '#ffd740');
   lines.forEach((l, i) => text(l, W / 2, 310 + i * 30, 17, '#e0e8ff'));
-  text('클릭 / Space 로 시작', W / 2, 310 + lines.length * 30 + 40, 20, '#69f0ae');
+  text('탭 / Space 로 메뉴', W / 2, 310 + lines.length * 30 + 40, 20, '#69f0ae');
 }
 
 function frame(now) {
   const dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
   if (mode === 'play') update(dt);
   draw();
-  if (mode === 'title') overlay('N-BACK RUNNER', [
-    '달리면서 자동 사격! 적을 막으세요.',
-    '게이트 위의 도형이 N번 전 게이트와 같으면',
-    '왼쪽(일치), 다르면 오른쪽(불일치)으로 통과.',
-    '정답: +20점 & 병력 +1  /  오답: -20점, 병력 -2',
-    '이동: 마우스·터치 드래그 또는 ← → (A / D)',
-    '성적에 따라 N이 자동으로 오르내립니다.']);
+  if (mode === 'over' && !g.overAt) { g.overAt = performance.now(); saveScore(); }
   if (mode === 'over') overlay('GAME OVER', [
     `점수 ${g.score}   처치 ${g.kills}`,
     `N-Back 최종 ${g.N}   정답 ${g.correct}/${g.total}`]);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+openDB();
 </script>
 </body>
 </html>
