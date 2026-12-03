@@ -7,19 +7,27 @@
 <style>
   html,body{margin:0;height:100%;background:#0b0f1a;overflow:hidden;touch-action:none}
   body{position:fixed;top:0;left:0;width:100%;display:flex;justify-content:center;align-items:center}
-  /* dvh = 폰 브라우저의 주소창을 뺀 실제 보이는 높이 (vh는 구형 브라우저용) */
-  canvas{width:min(100vw,60vh);height:min(100vh,166.67vw);background:#1a2236}
-  @supports (height:100dvh){
-    body{height:100dvh}
-    canvas{width:min(100vw,60dvh);height:min(100dvh,166.67vw)}
-  }
+  canvas{background:#1a2236}
+  @supports (height:100dvh){body{height:100dvh}}
 </style>
 </head>
 <body>
 <canvas id="c" width="480" height="800"></canvas>
 <script>
-const W = 480, H = 800, PY = 690;          // 캔버스 크기, 플레이어 y
+const W = 480;                              // 캔버스 폭
+let H = 800, PY = 690;                      // 캔버스 높이, 플레이어 y (화면 비율에 맞춰 변함)
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+
+// 화면 비율에 맞춰 세로 길이 조절 (800 ~ 1150)
+function resize() {
+  H = Math.max(800, Math.min(1150, Math.round(W * innerHeight / innerWidth)));
+  PY = H - 110;
+  cv.height = H;
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  cv.style.width = W * k + 'px'; cv.style.height = H * k + 'px';
+}
+addEventListener('resize', resize);
+resize();
 
 // 자극: 모양+색 조합 6종
 const SYMS = [
@@ -49,6 +57,11 @@ const keys = {};
 addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') click(); });
 addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
 function px(e) { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; }
+// 터치 기기는 탭할 때 전체 화면 (아이폰은 미지원이라 무시됨)
+cv.addEventListener('pointerup', e => {
+  if (e.pointerType === 'touch' && !document.fullscreenElement)
+    document.documentElement.requestFullscreen?.().catch(() => {});
+});
 cv.addEventListener('pointermove', e => { if (mode === 'play') g.player.tx = px(e); });
 cv.addEventListener('pointerdown', e => { if (mode === 'play') g.player.tx = px(e); else click(); });
 function click() { if (mode !== 'play') { reset(); mode = 'play'; } }
