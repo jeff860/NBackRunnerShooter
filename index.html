@@ -558,7 +558,7 @@ function update(dt) {
     e.y += e.v * run * dt;
     if (cfg.move === 'chase') {                            // 유저 쪽으로 오면서 하강
       const dx = p.x - e.x;
-      e.x += Math.sign(dx) * Math.min(Math.abs(dx), Math.min(Math.abs(e.vx), e.v * 0.5) * run * dt);
+      e.x += Math.sign(dx) * Math.min(Math.abs(dx), Math.min(Math.abs(e.vx), e.v * 0.5) / 3 * run * dt);
     } else {                                               // 개체별 좌우 이동
       e.x += e.vx * dt;
       if (e.x < 35 || e.x > W - 35) { e.vx = -e.vx; e.x = Math.max(35, Math.min(W - 35, e.x)); }
