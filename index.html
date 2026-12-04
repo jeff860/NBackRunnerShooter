@@ -234,7 +234,7 @@ const PAD = {
   'o-gap':   d => cfg.gap = clamp(cfg.gap + d * 10, 50, 200),
   'o-n':     d => {
     const before = g.N;
-    g.N = clamp(g.N + d, 1, 4); g.win = [];
+    g.N = clamp(g.N + d, 1, 20); g.win = [];
     cfg.n = g.N;                               // 직접 고른 N은 다음 게임에도 유지
     if (g.N !== before) showN(d > 0 ? '상승!' : '하락', d > 0 ? '#ffd740' : '#4fc3f7');
     for (const gt of g.gates)                    // 화면에 있는 게이트는 새 N 기준으로 다시 판정
@@ -337,7 +337,7 @@ function resolveGate(gt) {
   }
   if (g.win.length >= 6) {                          // 6회마다 N 조정
     const acc = g.win.filter(Boolean).length;
-    if (acc >= 5 && g.N < 4) { g.N++; showN('상승!', '#ffd740'); }
+    if (acc >= 5 && g.N < 20) { g.N++; showN('상승!', '#ffd740'); }
     else if (acc <= 3 && g.N > 1) { g.N--; showN('하락', '#4fc3f7'); }
     g.win = [];
     padLabels();
