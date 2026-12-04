@@ -22,6 +22,9 @@
   .row{display:flex;gap:8px}
   .panel table{width:100%;font-size:13px;border-collapse:collapse}
   .panel td{padding:4px;border-bottom:1px solid #26314d}
+  #pad{position:fixed;right:6px;top:calc(8vh + 20px);display:flex;flex-direction:column;gap:10px}
+  #pad[hidden]{display:none}
+  #pad button{width:58px;height:58px;border-radius:12px;border:1px solid #6b7aa8;background:rgba(11,15,26,.55);color:#fff;font:bold 11px/1.35 sans-serif;white-space:pre-line;touch-action:none;user-select:none;padding:0}
 </style>
 </head>
 <body>
@@ -31,7 +34,8 @@
     <h1>N-BACK RUNNER</h1>
     <p>달리면서 자동 사격! 적을 막으세요.<br>
     게이트 위의 도형이 N번 전 게이트와 같으면<br>왼쪽(일치), 다르면 오른쪽(불일치)으로 통과.<br>
-    정답: +20점 &amp; 병력 +1 / 오답: -20점, 병력 -2<br>
+    정답: +20점 &amp; 병력 +1 / 오답: -20점, 병력 -1<br>
+    게임 중 오른쪽 버튼: 위로 밀면 +, 아래로 밀면 -<br>
     이동: 마우스·터치 드래그 또는 ← → (A / D)</p>
     <p id="who"></p>
     <button class="main" id="b-start">시작</button>
@@ -59,6 +63,12 @@
     <table id="r-list"></table>
     <button id="b-back2">뒤로</button>
   </div>
+</div>
+<div id="pad" hidden>
+  <button id="o-speed"></button>
+  <button id="o-gap"></button>
+  <button id="o-n"></button>
+  <button id="o-hist"></button>
 </div>
 <script>
 const W = 480;                              // 캔버스 폭
@@ -93,14 +103,14 @@ function reset() {
     t: 0, score: 0, kills: 0,
     player: {x: W/2, tx: W/2, hp: 100, squad: 1},
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
-    fireT: 0, budget: 0, nextHp: 0, gateT: 1.5, seedLeft: 1,   // 시작 라인 기억용 도형 N개 먼저
+    fireT: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: 1, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: 1, win: [],             // 자극 기록, 현재 N, 최근 판정
-    correct: 0, total: 0, streak: 0,
+    correct: 0, total: 0, streak: 0, maxN: 1,
   };
 }
 
 // ---------- 저장 (IndexedDB, 닉네임별) ----------
-const DEFAULTS = {nick: 'Player', fire: 100, move: 'side'};
+const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', speed: 100, gap: 100, hist: false};
 let cfg = {...DEFAULTS}, db = null;
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const store = (name, rw) => db.transaction(name, rw ? 'readwrite' : 'readonly').objectStore(name);
@@ -124,7 +134,7 @@ async function saveCfg() {
   await req(store('meta', true).put(cfg.nick, 'lastNick'));
 }
 function saveScore() {
-  if (db) store('scores', true).add({nick: cfg.nick, score: g.score, N: g.N, date: new Date().toLocaleDateString('ko-KR')});
+  if (db) store('scores', true).add({nick: cfg.nick, score: g.score, N: g.maxN, correct: g.correct, wrong: g.total - g.correct, date: new Date().toLocaleDateString('ko-KR')});
 }
 
 // ---------- 메뉴 ----------
@@ -147,18 +157,24 @@ async function showRank(mine) {
   $('r-all').classList.toggle('on', !mine);
   let list = db ? await req(store('scores').getAll()) : [];
   if (mine) list = list.filter(x => x.nick === cfg.nick);
-  list.sort((a, b) => b.score - a.score);
+  // N 레벨 높은 순 → 정답 많은 순 → 오답 적은 순 (예전 기록은 정답/오답이 없음)
+  list.sort((a, b) => b.N - a.N || (b.correct ?? -1) - (a.correct ?? -1) || (a.wrong ?? 1e9) - (b.wrong ?? 1e9));
   const t = $('r-list'); t.textContent = '';
+  if (list.length) {
+    const head = t.insertRow();
+    for (const v of ['#', '닉네임', 'N', '정답', '오답', '점수']) head.insertCell().textContent = v;
+  }
   list.slice(0, 10).forEach((x, i) => {
     const tr = t.insertRow();
-    for (const v of [i + 1, x.nick, x.score + '점', 'N' + x.N, x.date]) tr.insertCell().textContent = v;
+    for (const v of [i + 1, x.nick, 'N' + x.N, x.correct ?? '-', x.wrong ?? '-', x.score]) tr.insertCell().textContent = v;
+    tr.title = x.date;
   });
   if (!list.length) t.insertRow().insertCell().textContent = '아직 기록이 없습니다.';
 }
 function fullscreen() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
 }
-function start() { reset(); mode = 'play'; showPanel(null); document.activeElement.blur(); }
+function start() { reset(); mode = 'play'; showPanel(null); document.activeElement.blur(); padLabels(); $('pad').hidden = false; }
 function toMenu() {
   if (mode !== 'over' || performance.now() - g.overAt < 800) return;   // 실수로 바로 넘어가지 않게
   mode = 'title'; g = null; showPanel('main');
@@ -185,6 +201,37 @@ $('b-save').onclick = async () => {
   showPanel('main');
 };
 
+// ---------- 게임 중 overlay 버튼 (위로 밀기 +, 아래로 밀기 -) ----------
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+function padLabels() {
+  $('o-speed').textContent = '속도\n' + cfg.speed + '%';
+  $('o-gap').textContent = '병력간격\n' + cfg.gap + '%';
+  $('o-n').textContent = 'N\n' + g.N;
+  $('o-hist').textContent = '히스토리\n' + (cfg.hist ? 'ON' : 'OFF');
+}
+const PAD = {
+  'o-speed': d => cfg.speed = clamp(cfg.speed + d * 10, 50, 200),
+  'o-gap':   d => cfg.gap = clamp(cfg.gap + d * 10, 50, 200),
+  'o-n':     d => {
+    g.N = clamp(g.N + d, 1, 4); g.win = [];
+    for (const gt of g.gates)                    // 화면에 있는 게이트는 새 N 기준으로 다시 판정
+      if (!gt.done) gt.isMatch = g.hist[g.hist.length - 1 - g.N] === gt.idx;
+  },
+  'o-hist':  d => cfg.hist = d > 0,
+};
+for (const [id, change] of Object.entries(PAD)) {
+  let y0 = null;
+  $(id).onpointerdown = e => { y0 = e.clientY; $(id).setPointerCapture(e.pointerId); };
+  $(id).onpointercancel = () => y0 = null;
+  $(id).onpointerup = e => {
+    if (y0 === null || mode !== 'play') return;
+    const dy = e.clientY - y0; y0 = null;
+    if (Math.abs(dy) < 15) return;
+    change(dy < 0 ? 1 : -1);
+    padLabels(); saveCfg();
+  };
+}
+
 // ---------- 입력 ----------
 const keys = {};
 addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') toMenu(); });
@@ -208,7 +255,7 @@ function spawnGate(seed) {
     while (h.length >= n && idx === h[h.length - n]);   // 우연한 일치 방지
   }
   h.push(idx);
-  g.gates.push({y: -30, idx, isMatch, done: !!seed, seed: !!seed});
+  g.gates.push({y: seed ? 140 : -30, idx, isMatch, done: !!seed, seed: !!seed});
 }
 
 function rollHp() { return 10 + Math.floor(g.t * 0.5) + Math.floor(Math.random() * 15); }
@@ -224,13 +271,13 @@ function resolveGate(gt) {
   g.total++;
   g.win.push(ok);
   if (ok) {
-    g.correct++; g.streak++; g.score += 100 + g.streak * 10;
+    g.correct++; g.streak++; g.maxN = Math.max(g.maxN, g.N); g.score += 100 + g.streak * 10;
     g.player.squad = Math.min(10, g.player.squad + 1);
     g.player.hp += 20;
     float('+20점 병력 추가', '#69f0ae');
   } else {
     g.streak = 0;
-    g.player.squad = Math.max(1, g.player.squad - 2);
+    g.player.squad = Math.max(1, g.player.squad - 1);
     g.player.hp -= 20;
     float('오답! -20점', '#ff5252');
   }
@@ -239,11 +286,12 @@ function resolveGate(gt) {
     if (acc >= 5 && g.N < 4) { g.N++; float('N-Back ' + g.N + ' 상승!', '#ffd740'); }
     else if (acc <= 3 && g.N > 1) { g.N--; float('N-Back ' + g.N + ' 하락', '#4fc3f7'); }
     g.win = [];
+    padLabels();
   }
   if (g.player.hp <= 0) mode = 'over';
 }
 
-function spacing() { return Math.min(30, 270 / g.player.squad); }
+function spacing() { return Math.min(30, 270 / g.player.squad) * cfg.gap / 100; }
 function burst(x, y, n, color, sp) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * 7, v = sp * (0.3 + Math.random() * 0.7);
@@ -255,6 +303,8 @@ function float(text, color) { g.floats.push({text, color, y: PY - 60, life: 1.2}
 // ---------- 업데이트 ----------
 function update(dt) {
   g.t += dt;
+  const run = cfg.speed / 100;                       // 달리는 속도 배율
+  g.scroll += 180 * run * dt;
   const p = g.player;
   if (keys['arrowleft'] || keys['a']) p.tx -= 700 * dt;
   if (keys['arrowright'] || keys['d']) p.tx += 700 * dt;
@@ -285,7 +335,7 @@ function update(dt) {
   g.budget = Math.min(g.budget + 0.85 * p.squad / 0.08 * cfg.fire / 100 * dt, 200);
   if (!g.nextHp) g.nextHp = rollHp();
   if (g.budget >= g.nextHp) { g.budget -= g.nextHp; spawnEnemy(g.nextHp); g.nextHp = rollHp(); }
-  g.gateT -= dt;
+  g.gateT -= dt * run;
   if (g.gateT <= 0) {
     if (g.seedLeft > 0) { spawnGate(true); g.seedLeft--; g.gateT = g.seedLeft > 0 ? 3 : 7; }
     else { spawnGate(); g.gateT = 7; }
@@ -293,7 +343,7 @@ function update(dt) {
 
   // 적
   for (const e of g.enemies) {
-    e.y += e.v * dt;
+    e.y += e.v * run * dt;
     if (cfg.move === 'chase') {                            // 유저 쪽으로 오면서 하강
       const dx = p.x - e.x;
       e.x += Math.sign(dx) * Math.min(Math.abs(dx), Math.abs(e.vx) * dt);
@@ -314,7 +364,7 @@ function update(dt) {
 
   // 게이트
   for (const gt of g.gates) {
-    gt.y += 180 * dt;
+    gt.y += 180 * run * dt;
     if (!gt.done && gt.y >= PY - 10) resolveGate(gt);
   }
   g.gates = g.gates.filter(gt => gt.y < H + 60);
@@ -360,7 +410,7 @@ function draw() {
   // 배경 (스크롤 레인)
   ctx.fillStyle = '#1a2236'; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#26314d'; ctx.lineWidth = 2;
-  const off = (g ? g.t * 180 : 0) % 80;
+  const off = (g ? g.scroll : 0) % 80;
   for (let y = -80 + off; y < H; y += 80) { ctx.beginPath(); ctx.moveTo(W / 2, y); ctx.lineTo(W / 2, y + 40); ctx.stroke(); }
 
   if (!g) { ctx.restore(); return; }
@@ -415,6 +465,14 @@ function draw() {
   }
   ctx.globalAlpha = 1;
 
+  // 도형 히스토리 (아직 판정 전인 게이트의 도형은 제외, 오른쪽이 가장 최근)
+  if (cfg.hist) {
+    const pending = g.gates.filter(gt => !gt.done).length;
+    const past = g.hist.slice(0, g.hist.length - pending).slice(-6);
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 46, past.length * 40 + 8, 40);
+    past.forEach((idx, i) => drawSym(idx, 24 + i * 40, 66, 13));
+  }
+
   // 떠오르는 텍스트
   for (const f of g.floats) { ctx.globalAlpha = Math.min(1, f.life); text(f.text, p.x, f.y, 20, f.color); ctx.globalAlpha = 1; }
 
@@ -438,10 +496,10 @@ function frame(now) {
   const dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
   if (mode === 'play') update(dt);
   draw();
-  if (mode === 'over' && !g.overAt) { g.overAt = performance.now(); saveScore(); }
+  if (mode === 'over' && !g.overAt) { g.overAt = performance.now(); saveScore(); $('pad').hidden = true; }
   if (mode === 'over') overlay('GAME OVER', [
     `점수 ${g.score}   처치 ${g.kills}`,
-    `N-Back 최종 ${g.N}   정답 ${g.correct}/${g.total}`]);
+    `최고 N ${g.maxN}   정답 ${g.correct}   오답 ${g.total - g.correct}`]);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
