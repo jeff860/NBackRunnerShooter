@@ -404,7 +404,7 @@ function spawnGate(seed) {
   g.gates.push({y: -30, idx, isMatch, done: !!seed, seed: !!seed});
 }
 
-function rollHp() { return 10 + Math.floor(g.t * 0.5) + Math.floor(Math.random() * 15); }
+function rollHp() { return 10 + Math.min(40, Math.floor(g.t * 0.5)) + Math.floor(Math.random() * 15); }   // 상한: 적립 한도(200)를 넘으면 적이 안 나옴
 function spawnEnemy(hp) {
   g.enemies.push({x: 45 + Math.random() * (W - 90), y: -40, hp, max: hp, v: 90 + Math.random() * 40, vx: (Math.random() < .5 ? -1 : 1) * (40 + Math.random() * 90), flash: 0});
 }
