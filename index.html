@@ -519,7 +519,7 @@ function update(dt) {
       const d = Math.hypot(e.x - p.x, e.y - p.y);
       if (e.y > 0 && e.y < p.y - 40 && d < best) { best = d; tgt = e; }
     }
-    if (cfg.shot === 'focus') tgt = {x: p.x, y: p.y - 280};   // 분대 정면의 한 점으로 모음
+    if (cfg.shot === 'focus') tgt = {x: p.x, y: p.y - 600};   // 분대 정면의 한 점으로 모음
     g.shots++;
     for (let i = 0; i < p.squad; i++) {
       const x = p.x + (i - (p.squad - 1) / 2) * spacing(), y = p.y - 40;
