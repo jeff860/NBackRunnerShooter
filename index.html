@@ -79,6 +79,7 @@
   <button id="o-speed"></button>
   <button id="o-gap"></button>
   <button id="o-n"></button>
+  <button id="o-cnt"></button>
   <div id="o-shot">
     <label><input type="radio" name="shot" value="aim">조준</label>
     <label><input type="radio" name="shot" value="front">정면</label>
@@ -132,7 +133,7 @@ function reset() {
 }
 
 // ---------- 저장 (IndexedDB, 닉네임별) ----------
-const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false, n: 1, sound: true, auto: true, mob: 'hp'};
+const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false, n: 1, sound: true, auto: true, mob: 'hp', cnt: 1};
 let cfg = {...DEFAULTS}, db = null;
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const store = (name, rw) => db.transaction(name, rw ? 'readwrite' : 'readonly').objectStore(name);
@@ -304,6 +305,7 @@ $('b-save').onclick = async () => {
 // ---------- 게임 중 overlay 버튼 (PC: − + 클릭 / 터치: 위로 밀기 +, 아래로 밀기 -) ----------
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function padLabels() {
+  $('o-cnt').textContent = '적 수\n' + cfg.cnt + '배';
   $('o-move').textContent = cfg.move === 'side' ? '이동:좌우' : '이동:추적';
   $('o-auto').textContent = cfg.auto ? 'N자동 ON' : 'N자동 OFF';
   $('o-snd').textContent = cfg.sound ? '소리 ON' : '소리 OFF';
@@ -317,6 +319,7 @@ function padLabels() {
 const PAD = {
   'o-speed': d => cfg.speed = clamp(cfg.speed + d * 10, 50, 200),
   'o-gap':   d => cfg.gap = clamp(cfg.gap + d * 10, 50, 200),
+  'o-cnt':   d => cfg.cnt = clamp(cfg.cnt + d * 0.5, 0.5, 5),
   'o-n':     d => {
     const before = g.N;
     g.N = clamp(g.N + d, 1, 20); g.win = [];
@@ -366,7 +369,7 @@ $('o-def').onmousedown = e => e.preventDefault();
 $('o-def').onclick = () => {
   if (mode !== 'play') return;
   PAD['o-n'](DEFAULTS.n - g.N);
-  for (const k of ['speed', 'gap', 'hist', 'shot', 'auto', 'mob', 'move']) cfg[k] = DEFAULTS[k];
+  for (const k of ['speed', 'gap', 'hist', 'shot', 'auto', 'mob', 'move', 'cnt']) cfg[k] = DEFAULTS[k];
   padLabels(); saveCfg();
 };
 
@@ -537,7 +540,7 @@ function update(dt) {
 
   // 스폰
   // 적 총량 = 발사되는 총알 수의 85% (다음 문제까지 다 못 잡을 만큼 몰리지 않게)
-  g.budget = Math.min(g.budget + (g.boss ? 0.4 : cfg.mob === 'count' ? 0.6 : 0.85) * p.squad / 0.08 * cfg.fire / 100 * dt, 200);
+  g.budget = Math.min(g.budget + (g.boss ? 0.4 : cfg.mob === 'count' ? 0.6 : 0.85) * p.squad / 0.08 * cfg.fire / 100 * cfg.cnt * dt, 200);
   if (!g.nextHp) g.nextHp = rollHp();
   if (g.budget >= g.nextHp) { g.budget -= g.nextHp; spawnEnemy(g.nextHp); g.nextHp = rollHp(); }
   g.gateT -= dt * run;
