@@ -125,7 +125,7 @@ function reset() {
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
     fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: cfg.n, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: cfg.n, win: [],             // 자극 기록, 현재 N, 최근 판정
-    correct: 0, total: 0, streak: 0, fever: 0, boss: null, maxN: 1,
+    correct: 0, total: 0, streak: 0, fx: null, fever: 0, boss: null, maxN: 1,
   };
 }
 
@@ -178,8 +178,8 @@ const SFX = {
   shot:  () => tone('square', 700, 200, 0.04, 0.015),
   boom:  () => tone('sawtooth', 180, 40, 0.18, 0.08),
   hurt:  () => tone('sawtooth', 120, 50, 0.3, 0.15),
-  ok:    () => { tone('sine', 660, 660, 0.1, 0.15); tone('sine', 990, 990, 0.15, 0.15, 0.09); },
-  bad:   () => tone('square', 220, 90, 0.35, 0.12),
+  ok:    () => [660, 880, 1100, 1320].forEach((f, i) => tone('triangle', f, f, i < 3 ? 0.12 : 0.4, 0.22, i * 0.07)),
+  bad:   () => { tone('sawtooth', 220, 60, 0.6, 0.2); tone('square', 110, 40, 0.6, 0.15); },
   nup:   () => [523, 659, 784].forEach((f, i) => tone('triangle', f, f, 0.12, 0.15, 0.2 + i * 0.1)),
   combo: () => [523, 659, 784, 1047].forEach((f, i) => tone('square', f, f, 0.09, 0.08, 0.15 + i * 0.07)),
   boss:  () => [0, 0.3, 0.6].forEach(d => tone('sawtooth', 90, 60, 0.25, 0.2, d)),
@@ -423,6 +423,7 @@ function resolveGate(gt) {
     g.player.hp += 20;
     float('+20점 병력 추가', '#69f0ae');
     sfx('ok');
+    resultFx(true);
     if (g.streak % 3 === 0) { g.fever = 5; banner(g.streak + ' COMBO!', '필살 모드 5초', '#ff9100'); sfx('combo'); }
     if (boss) {                                       // 필살탄: 보스 체력 25%
       for (let i = 0; i < 20; i++) burst(g.player.x + (boss.x - g.player.x) * i / 20, g.player.y + (boss.y - g.player.y) * i / 20, 6, '#69f0ae', 200);
@@ -435,6 +436,7 @@ function resolveGate(gt) {
     g.player.hp -= 20;
     float('오답! -20점', '#ff5252');
     sfx('bad');
+    resultFx(false);
     if (boss) {                                       // 보스 반격 + 회복
       g.player.hp -= 40; boss.hp = Math.min(BOSS_HP, boss.hp + 100); g.shake = 0.4;
       float('보스 반격 -40점', '#ff5252');
@@ -455,6 +457,20 @@ function showN(label, color) { banner('N = ' + g.N, 'N-Back ' + label, color); i
 // 통과 기준 병사(가운데)의 번호와 x 위치
 function leader() { return Math.floor((g.player.squad - 1) / 2); }
 function leaderX() { return g.player.x + (leader() - (g.player.squad - 1) / 2) * spacing(); }
+// 정답/오답 큰 효과 (오답은 눈이 아프지 않게 화면 흔들림 없음)
+function resultFx(ok) {
+  g.fx = {ok, life: 1.2};
+  const p = g.player;
+  if (ok) {
+    const colors = ['#ff5252', '#ffd740', '#69f0ae', '#4fc3f7', '#ea80fc'];
+    for (let i = 0; i < 6; i++) burst(60 + Math.random() * (W - 120), H * (.3 + Math.random() * .4), 28, colors[i % 5], 380);   // 폭죽
+    colors.forEach(c => burst(p.x, p.y, 14, c, 500));
+    g.parts.push({ring: true, x: p.x, y: p.y, r: 20, life: 0.6});
+  } else {
+    burst(p.x, p.y, 90, '#ff1744', 450);
+    burst(p.x, p.y, 40, '#607d8b', 280);
+  }
+}
 function spacing() { return Math.min(30, 270 / g.player.squad) * cfg.gap / 100; }
 function burst(x, y, n, color, sp) {
   for (let i = 0; i < n; i++) {
@@ -558,6 +574,7 @@ function update(dt) {
   g.floats.forEach(f => { f.life -= dt; f.y -= 40 * dt; });
   g.floats = g.floats.filter(f => f.life > 0);
   if (g.banner && (g.banner.life -= dt) <= 0) g.banner = null;
+  if (g.fx && (g.fx.life -= dt) <= 0) g.fx = null;
 }
 
 // ---------- 그리기 ----------
@@ -605,6 +622,22 @@ function draw() {
     ctx.fillStyle = 'rgba(0,0,0,.8)'; ctx.fillRect(0, H * .4 - 90, W, 160);
     text(g.banner.big, W / 2, H * .4 + 10, g.banner.big.length > 7 ? 68 : 92, g.banner.color);
     text(g.banner.sub, W / 2, H * .4 + 52, 28, '#fff');
+    ctx.globalAlpha = 1;
+  }
+
+  // 정답/오답 효과 (게이트 도형을 가리지 않게 먼저 그림)
+  if (g.fx) {
+    const {ok, life} = g.fx, color = ok ? '#69f0ae' : '#ff1744';
+    const a = Math.min(1, life * 1.6), k = 1 + Math.max(0, life - 0.95) * 2.5;   // 크게 나타났다가 줄어듦
+    ctx.globalAlpha = a * .3; ctx.fillStyle = color; ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = color; ctx.lineWidth = 30; ctx.lineCap = 'round';
+    const cx = W / 2, cy = H * .62, z = 90 * k;
+    ctx.beginPath();
+    if (ok) ctx.arc(cx, cy, z, 0, 7);
+    else { ctx.moveTo(cx - z, cy - z); ctx.lineTo(cx + z, cy + z); ctx.moveTo(cx + z, cy - z); ctx.lineTo(cx - z, cy + z); }
+    ctx.stroke(); ctx.lineCap = 'butt';
+    text(ok ? '정답!' : '오답!', cx, cy + 24, 70 * k, '#fff');
     ctx.globalAlpha = 1;
   }
 
