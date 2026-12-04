@@ -27,6 +27,9 @@
   #pad button{width:58px;height:58px;border-radius:12px;border:1px solid #6b7aa8;background:rgba(11,15,26,.55);color:#fff;font:bold 11px/1.35 sans-serif;white-space:pre-line;touch-action:none;user-select:none;padding:0}
   #pad .row{gap:4px}
   #pad .row button.step{width:36px;font-size:22px;cursor:pointer}
+  #pad #o-shot{display:flex;flex-direction:column;gap:2px;background:rgba(11,15,26,.55);border:1px solid #6b7aa8;border-radius:12px;padding:5px 3px}
+  #o-shot label{display:flex;align-items:center;gap:3px;color:#fff;font:bold 11px sans-serif;padding:4px 0;cursor:pointer;user-select:none;white-space:nowrap}
+  #o-shot input{margin:0;width:13px;height:13px}
 </style>
 </head>
 <body>
@@ -50,6 +53,9 @@
     <input type="text" id="s-nick" maxlength="12" autocomplete="off">
     <label for="s-fire">총알 발사 속도: <b id="s-fireval"></b></label>
     <input type="range" id="s-fire" min="50" max="200" step="10">
+    <label>총알 발사 모드</label>
+    <div class="row"><button id="f-aim">자동 조준</button><button id="f-front">정면</button></div>
+    <div class="row"><button id="f-focus">중앙 집중</button><button id="f-fan">부채꼴</button></div>
     <label>적 이동</label>
     <div class="row">
       <button id="m-side">좌우 이동 + 하강</button>
@@ -71,6 +77,12 @@
   <button id="o-gap"></button>
   <button id="o-n"></button>
   <button id="o-hist"></button>
+  <div id="o-shot">
+    <label><input type="radio" name="shot" value="aim">조준</label>
+    <label><input type="radio" name="shot" value="front">정면</label>
+    <label><input type="radio" name="shot" value="focus">집중</label>
+    <label><input type="radio" name="shot" value="fan">부채꼴</label>
+  </div>
 </div>
 <script>
 const W = 480;                              // 캔버스 폭
@@ -105,14 +117,14 @@ function reset() {
     t: 0, score: 0, kills: 0,
     player: {x: W/2, tx: W/2, hp: 100, squad: 1},
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
-    fireT: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: 1, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
+    fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: 1, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: 1, win: [],             // 자극 기록, 현재 N, 최근 판정
     correct: 0, total: 0, streak: 0, maxN: 1,
   };
 }
 
 // ---------- 저장 (IndexedDB, 닉네임별) ----------
-const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', speed: 100, gap: 100, hist: false};
+const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false};
 let cfg = {...DEFAULTS}, db = null;
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const store = (name, rw) => db.transaction(name, rw ? 'readwrite' : 'readonly').objectStore(name);
@@ -141,6 +153,7 @@ function saveScore() {
 
 // ---------- 메뉴 ----------
 const $ = id => document.getElementById(id);
+const SHOTS = ['aim', 'front', 'focus', 'fan'];
 let draft;                                       // 설정 화면에서 편집 중인 값
 function showPanel(name) {
   $('menu').classList.toggle('hide', !name);
@@ -151,6 +164,7 @@ function fillSettings() {
   $('s-nick').value = draft.nick;
   $('s-fire').value = draft.fire;
   $('s-fireval').textContent = draft.fire + '%' + (draft.fire === 100 ? ' (기본)' : '');
+  for (const m of SHOTS) $('f-' + m).classList.toggle('on', draft.shot === m);
   $('m-side').classList.toggle('on', draft.move === 'side');
   $('m-chase').classList.toggle('on', draft.move === 'chase');
 }
@@ -188,6 +202,7 @@ $('b-back1').onclick = $('b-back2').onclick = () => showPanel('main');
 $('r-me').onclick = () => showRank(true);
 $('r-all').onclick = () => showRank(false);
 $('s-fire').oninput = e => { draft.fire = +e.target.value; fillSettings(); };
+for (const m of SHOTS) $('f-' + m).onclick = () => { draft.shot = m; fillSettings(); };
 $('m-side').onclick = () => { draft.move = 'side'; fillSettings(); };
 $('m-chase').onclick = () => { draft.move = 'chase'; fillSettings(); };
 $('s-nick').onchange = async e => {              // 기존 닉네임이면 그 사람의 설정을 불러옴
@@ -206,6 +221,7 @@ $('b-save').onclick = async () => {
 // ---------- 게임 중 overlay 버튼 (PC: − + 클릭 / 터치: 위로 밀기 +, 아래로 밀기 -) ----------
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function padLabels() {
+  for (const x of document.getElementsByName('shot')) x.checked = x.value === cfg.shot;
   $('o-speed').textContent = '속도\n' + cfg.speed + '%';
   $('o-gap').textContent = '병력간격\n' + cfg.gap + '%';
   $('o-n').textContent = 'N\n' + g.N;
@@ -253,6 +269,10 @@ for (const id of Object.keys(PAD)) {
     if (Math.abs(dy) >= 15) step(id, dy < 0 ? 1 : -1);
   };
 }
+
+// 발사 모드 라디오 버튼 (고른 뒤 포커스를 풀어 방향키가 선택을 바꾸지 않게)
+for (const x of document.getElementsByName('shot'))
+  x.onchange = () => { cfg.shot = x.value; x.blur(); saveCfg(); };
 
 // ---------- 입력 ----------
 const keys = {};
@@ -338,15 +358,21 @@ function update(dt) {
   g.fireT -= dt;
   if (g.fireT <= 0) {
     g.fireT = 0.08 * 100 / cfg.fire;
-    let tgt = null, best = 1e9;                       // 가장 가까운 적 자동 조준
-    for (const e of g.enemies) {
+    let tgt = null, best = 1e9;                       // aim: 가장 가까운 적 자동 조준
+    if (cfg.shot === 'aim') for (const e of g.enemies) {
       const d = Math.hypot(e.x - p.x, e.y - PY);
       if (e.y > 0 && e.y < PY - 40 && d < best) { best = d; tgt = e; }
     }
+    if (cfg.shot === 'focus') tgt = {x: p.x, y: PY - 280};   // 분대 정면의 한 점으로 모음
+    g.shots++;
     for (let i = 0; i < p.squad; i++) {
       const x = p.x + (i - (p.squad - 1) / 2) * spacing(), y = PY - 40;
-      let dx = 0, dy = -1;
+      let dx = 0, dy = -1;                            // front: 자기 앞으로만
       if (tgt) { const l = Math.hypot(tgt.x - x, tgt.y - y) || 1; dx = (tgt.x - x) / l; dy = (tgt.y - y) / l; }
+      if (cfg.shot === 'fan') {                       // 총알 수는 그대로, 7방향을 돌아가며 발사
+        const a = ((g.shots + i) % 7 - 3) * 0.2;
+        dx = Math.sin(a); dy = -Math.cos(a);
+      }
       g.bullets.push({x, y, vx: dx * 800, vy: dy * 800});
     }
   }
