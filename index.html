@@ -42,7 +42,7 @@
     게이트 위의 도형이 N번 전 게이트와 같으면<br>왼쪽(일치), 다르면 오른쪽(불일치)으로 통과.<br>
     정답: +20점 &amp; 병력 +1 / 오답: -20점, 병력 -1<br>
     게임 중 오른쪽 버튼: PC는 − + 클릭, 터치는 위(+)·아래(−)로 밀기<br>
-    이동: 마우스·터치 드래그 또는 ← → (A / D)<br>
+    이동: 마우스·터치 드래그 또는 방향키 (WASD)<br>
     3연속 정답: 5초 필살 모드 / 10문제마다 보스</p>
     <p id="who"></p>
     <button class="main" id="b-start">시작</button>
@@ -119,7 +119,7 @@ let mode = 'title', g;
 function reset() {
   g = {
     t: 0, score: 0, kills: 0,
-    player: {x: W/2, tx: W/2, hp: 100, squad: 1},
+    player: {x: W/2, tx: W/2, y: PY, up: 0, tup: 0, hp: 100, squad: 1},
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
     fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: cfg.n, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: cfg.n, win: [],             // 자극 기록, 현재 N, 최근 판정
@@ -224,7 +224,7 @@ function updateBoss(dt, run) {
   if (b.time <= 0) {                                 // 시간 초과: 돌진
     g.boss = null;
     g.player.hp -= 60; g.shake = 0.6;
-    burst(g.player.x, PY, 60, '#ff5252', 420);
+    burst(g.player.x, g.player.y, 60, '#ff5252', 420);
     banner('돌진!', '보스를 놓쳤습니다 -60점', '#ff5252');
     sfx('hurt');
   }
@@ -376,8 +376,14 @@ function px(e) { const r = cv.getBoundingClientRect(); return (e.clientX - r.lef
 cv.addEventListener('pointerup', e => {
   if (e.pointerType === 'touch') fullscreen();
 });
-cv.addEventListener('pointermove', e => { if (mode === 'play') g.player.tx = px(e); });
-cv.addEventListener('pointerdown', e => { if (mode === 'play') g.player.tx = px(e); else toMenu(); });
+function aim(e) {                                    // 포인터 위치로 분대 이동 목표 지정
+  const r = cv.getBoundingClientRect();
+  const y = (e.clientY - r.top) / r.height * H - (e.pointerType === 'touch' ? 60 : 0);   // 터치는 손가락에 가리지 않게 위로
+  g.player.tx = px(e);
+  g.player.tup = PY - y;
+}
+cv.addEventListener('pointermove', e => { if (mode === 'play') aim(e); });
+cv.addEventListener('pointerdown', e => { if (mode === 'play') aim(e); else toMenu(); });
 
 // ---------- 스폰 ----------
 function spawnGate(seed) {
@@ -414,7 +420,7 @@ function resolveGate(gt) {
     sfx('ok');
     if (g.streak % 3 === 0) { g.fever = 5; banner(g.streak + ' COMBO!', '필살 모드 5초', '#ff9100'); sfx('combo'); }
     if (boss) {                                       // 필살탄: 보스 체력 25%
-      for (let i = 0; i < 20; i++) burst(g.player.x + (boss.x - g.player.x) * i / 20, PY + (boss.y - PY) * i / 20, 6, '#69f0ae', 200);
+      for (let i = 0; i < 20; i++) burst(g.player.x + (boss.x - g.player.x) * i / 20, g.player.y + (boss.y - g.player.y) * i / 20, 6, '#69f0ae', 200);
       sfx('boom');
       hitBoss(BOSS_HP * 0.25);
     }
@@ -448,7 +454,7 @@ function burst(x, y, n, color, sp) {
     g.parts.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.3 + Math.random() * 0.4, size: 2 + Math.random() * 4, color});
   }
 }
-function float(text, color) { g.floats.push({text, color, y: PY - 60, life: 1.2}); }
+function float(text, color) { g.floats.push({text, color, y: g.player.y - 60, life: 1.2}); }
 
 // ---------- 업데이트 ----------
 function update(dt) {
@@ -460,6 +466,11 @@ function update(dt) {
   if (keys['arrowright'] || keys['d']) p.tx += 700 * dt;
   p.tx = Math.max(20, Math.min(W - 20, p.tx));
   p.x += (p.tx - p.x) * Math.min(1, dt * 28);
+  if (keys['arrowup'] || keys['w']) p.tup += 700 * dt;
+  if (keys['arrowdown'] || keys['s']) p.tup -= 700 * dt;
+  p.tup = clamp(p.tup, 0, PY * 0.5);                  // 화면 아래쪽 절반까지
+  p.up += (p.tup - p.up) * Math.min(1, dt * 28);
+  p.y = PY - p.up;
 
   // 자동 사격
   g.fireT -= dt;
@@ -468,13 +479,13 @@ function update(dt) {
     sfx('shot');
     let tgt = null, best = 1e9;                       // aim: 가장 가까운 적 자동 조준
     if (cfg.shot === 'aim') for (const e of g.boss ? [...g.enemies, g.boss] : g.enemies) {
-      const d = Math.hypot(e.x - p.x, e.y - PY);
-      if (e.y > 0 && e.y < PY - 40 && d < best) { best = d; tgt = e; }
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if (e.y > 0 && e.y < p.y - 40 && d < best) { best = d; tgt = e; }
     }
-    if (cfg.shot === 'focus') tgt = {x: p.x, y: PY - 280};   // 분대 정면의 한 점으로 모음
+    if (cfg.shot === 'focus') tgt = {x: p.x, y: p.y - 280};   // 분대 정면의 한 점으로 모음
     g.shots++;
     for (let i = 0; i < p.squad; i++) {
-      const x = p.x + (i - (p.squad - 1) / 2) * spacing(), y = PY - 40;
+      const x = p.x + (i - (p.squad - 1) / 2) * spacing(), y = p.y - 40;
       let dx = 0, dy = -1;                            // front: 자기 앞으로만
       if (tgt) { const l = Math.hypot(tgt.x - x, tgt.y - y) || 1; dx = (tgt.x - x) / l; dy = (tgt.y - y) / l; }
       if (cfg.shot === 'fan') {                       // 총알 수는 그대로, 7방향을 돌아가며 발사
@@ -518,7 +529,7 @@ function update(dt) {
     for (const b of g.bullets)
       if (!b.hit && Math.abs(b.x - e.x) < 32 && Math.abs(b.y - e.y) < 32) { b.hit = true; e.hp -= b.dmg; e.flash = 0.06; burst(b.x, b.y, 2, '#ffeb3b', 160); }
     e.flash -= dt;
-    if (e.y > PY - 50 && e.hp > 0 && Math.abs(e.x - p.x) < 40 + (p.squad - 1) * spacing() / 2) { p.hp -= e.hp; sfx('hurt'); float('-' + e.hp + '점', '#ff5252'); e.hp = 0; e.escaped = true; g.shake = 0.4; burst(e.x, e.y, 30, '#ff5252', 300); }
+    if (Math.abs(e.y - p.y + 20) < 30 && e.hp > 0 && Math.abs(e.x - p.x) < 40 + (p.squad - 1) * spacing() / 2) { p.hp -= e.hp; sfx('hurt'); float('-' + e.hp + '점', '#ff5252'); e.hp = 0; e.escaped = true; g.shake = 0.4; burst(e.x, e.y, 30, '#ff5252', 300); }
     else if (e.y > H + 40) e.hp = 0, e.escaped = true;
   }
   g.bullets = g.bullets.filter(b => !b.hit);
@@ -529,7 +540,7 @@ function update(dt) {
   // 게이트
   for (const gt of g.gates) {
     gt.y += 180 * run * dt;
-    if (!gt.done && gt.y >= PY - 10) resolveGate(gt);
+    if (!gt.done && gt.y >= p.y - 10) resolveGate(gt);
   }
   g.gates = g.gates.filter(gt => gt.y < H + 60);
 
@@ -638,9 +649,9 @@ function draw() {
   const p = g.player;
   for (let i = 0; i < p.squad; i++) {
     ctx.fillStyle = '#4fc3f7';
-    ctx.beginPath(); ctx.arc(p.x + (i - (p.squad - 1) / 2) * spacing(), PY + (i % 2) * 14, 21, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(p.x + (i - (p.squad - 1) / 2) * spacing(), p.y + (i % 2) * 14, 21, 0, 7); ctx.fill();
     ctx.strokeStyle = '#e1f5fe'; ctx.lineWidth = 3; ctx.stroke();
-    if (i === Math.floor((p.squad - 1) / 2)) text(Math.max(0, p.hp), p.x + (i - (p.squad - 1) / 2) * spacing(), PY + (i % 2) * 14 + 5, 15, '#06233a');
+    if (i === Math.floor((p.squad - 1) / 2)) text(Math.max(0, p.hp), p.x + (i - (p.squad - 1) / 2) * spacing(), p.y + (i % 2) * 14 + 5, 15, '#06233a');
   }
 
   // 파티클
