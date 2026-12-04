@@ -22,7 +22,7 @@
   .row{display:flex;gap:8px}
   .panel table{width:100%;font-size:13px;border-collapse:collapse}
   .panel td{padding:4px;border-bottom:1px solid #26314d}
-  #pad{position:fixed;right:6px;top:calc(8vh + 20px);display:flex;flex-direction:column;gap:6px}
+  #pad{position:fixed;right:6px;top:52px;display:flex;flex-direction:column;gap:6px}
   #pad[hidden]{display:none}
   #pad button{width:58px;height:58px;border-radius:12px;border:1px solid #6b7aa8;background:rgba(11,15,26,.55);color:#fff;font:bold 11px/1.35 sans-serif;white-space:pre-line;touch-action:none;user-select:none;padding:0}
   #pad .row{gap:4px}
@@ -30,7 +30,7 @@
   #pad #o-shot{display:flex;flex-direction:column;gap:2px;background:rgba(11,15,26,.55);border:1px solid #6b7aa8;border-radius:12px;padding:5px 3px}
   #o-shot label{display:flex;align-items:center;gap:3px;color:#fff;font:bold 11px sans-serif;padding:4px 0;cursor:pointer;user-select:none;white-space:nowrap}
   #o-shot input{margin:0;width:13px;height:13px}
-  #pad button#o-hist,#pad button#o-mob,#pad button#o-def,#pad button#o-snd,#pad button#o-auto{width:auto;height:32px;cursor:pointer}
+  #pad button#o-hist,#pad button#o-mob,#pad button#o-move,#pad button#o-def,#pad button#o-snd,#pad button#o-auto{width:auto;height:32px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -44,7 +44,7 @@
     게임 중 오른쪽 버튼: PC는 − + 클릭, 터치는 위(+)·아래(−)로 밀기<br>
     이동: 마우스·터치 드래그 또는 방향키 (WASD)<br>
     게이트 판정은 금색 병사 위치 기준<br>
-    3연속 정답부터 8초 필살 모드 / 10문제마다 보스</p>
+    3연속 정답: 필살 7초 (앞으로 나가 일찍 통과하면 유지) / 10문제마다 보스</p>
     <p id="who"></p>
     <button class="main" id="b-start">시작</button>
     <button id="b-set">설정</button>
@@ -87,6 +87,7 @@
   </div>
   <button id="o-hist"></button>
   <button id="o-mob"></button>
+  <button id="o-move"></button>
   <button id="o-def">기본값</button>
   <button id="o-auto"></button>
   <button id="o-snd"></button>
@@ -126,7 +127,7 @@ function reset() {
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
     fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: cfg.n, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: cfg.n, win: [],             // 자극 기록, 현재 N, 최근 판정
-    correct: 0, total: 0, streak: 0, fx: null, fever: 0, boss: null, maxN: 1,
+    correct: 0, total: 0, streak: 0, combo: 0, fx: null, fever: 0, boss: null, maxN: 1,
   };
 }
 
@@ -303,6 +304,7 @@ $('b-save').onclick = async () => {
 // ---------- 게임 중 overlay 버튼 (PC: − + 클릭 / 터치: 위로 밀기 +, 아래로 밀기 -) ----------
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function padLabels() {
+  $('o-move').textContent = cfg.move === 'side' ? '이동:좌우' : '이동:추적';
   $('o-auto').textContent = cfg.auto ? 'N자동 ON' : 'N자동 OFF';
   $('o-snd').textContent = cfg.sound ? '소리 ON' : '소리 OFF';
   for (const x of document.getElementsByName('shot')) x.checked = x.value === cfg.shot;
@@ -364,13 +366,14 @@ $('o-def').onmousedown = e => e.preventDefault();
 $('o-def').onclick = () => {
   if (mode !== 'play') return;
   PAD['o-n'](DEFAULTS.n - g.N);
-  for (const k of ['speed', 'gap', 'hist', 'shot', 'auto', 'mob']) cfg[k] = DEFAULTS[k];
+  for (const k of ['speed', 'gap', 'hist', 'shot', 'auto', 'mob', 'move']) cfg[k] = DEFAULTS[k];
   padLabels(); saveCfg();
 };
 
-for (const id of ['o-hist', 'o-mob']) $(id).onmousedown = e => e.preventDefault();
+for (const id of ['o-hist', 'o-mob', 'o-move']) $(id).onmousedown = e => e.preventDefault();
 $('o-hist').onclick = () => { cfg.hist = !cfg.hist; g.histT = 5; padLabels(); };
 $('o-mob').onclick = () => { cfg.mob = cfg.mob === 'hp' ? 'count' : 'hp'; g.nextHp = 0; padLabels(); saveCfg(); };
+$('o-move').onclick = () => { cfg.move = cfg.move === 'side' ? 'chase' : 'side'; padLabels(); saveCfg(); };
 $('o-auto').onmousedown = e => e.preventDefault();
 $('o-auto').onclick = () => { cfg.auto = !cfg.auto; g.win = []; padLabels(); saveCfg(); };
 $('o-snd').onmousedown = e => e.preventDefault();
@@ -431,14 +434,16 @@ function resolveGate(gt) {
     float('+20점 병력 추가', '#69f0ae');
     sfx('ok');
     resultFx(true);
-    if (g.streak >= 3) { g.fever = 8; banner(g.streak + ' COMBO!', '필살 모드 8초', '#ff9100'); sfx('combo'); }
+    // 필살 중 7초 안에 다음 게이트를 못 넘으면 콤보 초기화 → 앞으로 가서 일찍 통과해야 유지
+    if (g.combo >= 3 && g.fever <= 0.05) g.combo = 0;
+    if (++g.combo >= 3) { g.fever = 7; banner(g.combo + ' COMBO!', '7초 안에 다음 문제 통과!', '#ff9100'); sfx('combo'); }
     if (boss) {                                       // 필살탄: 보스 체력 25%
       for (let i = 0; i < 20; i++) burst(g.player.x + (boss.x - g.player.x) * i / 20, g.player.y + (boss.y - g.player.y) * i / 20, 6, '#69f0ae', 200);
       sfx('boom');
       hitBoss(boss.max * 0.25);
     }
   } else {
-    g.streak = 0;
+    g.streak = 0; g.combo = 0;
     g.player.squad = Math.max(1, g.player.squad - 1);
     g.player.hp -= 20;
     float('오답! -20점', '#ff5252');
@@ -553,7 +558,7 @@ function update(dt) {
     e.y += e.v * run * dt;
     if (cfg.move === 'chase') {                            // 유저 쪽으로 오면서 하강
       const dx = p.x - e.x;
-      e.x += Math.sign(dx) * Math.min(Math.abs(dx), Math.abs(e.vx) * dt);
+      e.x += Math.sign(dx) * Math.min(Math.abs(dx), Math.min(Math.abs(e.vx), e.v * 0.5) * run * dt);
     } else {                                               // 개체별 좌우 이동
       e.x += e.vx * dt;
       if (e.x < 35 || e.x > W - 35) { e.vx = -e.vx; e.x = Math.max(35, Math.min(W - 35, e.x)); }
@@ -721,6 +726,14 @@ function draw() {
     const past = g.hist.slice(0, g.hist.length - pending).slice(-6);
     ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 46, past.length * 40 + 8, 40);
     past.forEach((idx, i) => drawSym(idx, 24 + i * 40, 66, 13));
+  }
+
+  // 필살 모드 남은 시간 (실제 초)
+  if (g.fever > 0) {
+    const y = p.y - 100, x = clamp(p.x, 90, W - 150);   // 오른쪽 버튼에 가리지 않게
+    text('필살 ' + (g.fever / (cfg.speed / 100)).toFixed(1) + '초', x, y, 24, g.fever < 2 ? '#ff5252' : '#ff9100');
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(x - 60, y + 8, 120, 8);
+    ctx.fillStyle = '#ff9100'; ctx.fillRect(x - 60, y + 8, 120 * g.fever / 7, 8);
   }
 
   // 떠오르는 텍스트
