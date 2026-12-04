@@ -43,6 +43,7 @@
     정답: +20점 &amp; 병력 +1 / 오답: -20점, 병력 -1<br>
     게임 중 오른쪽 버튼: PC는 − + 클릭, 터치는 위(+)·아래(−)로 밀기<br>
     이동: 마우스·터치 드래그 또는 방향키 (WASD)<br>
+    게이트 판정은 금색 병사 위치 기준<br>
     3연속 정답: 5초 필살 모드 / 10문제마다 보스</p>
     <p id="who"></p>
     <button class="main" id="b-start">시작</button>
@@ -411,7 +412,7 @@ function spawnEnemy(hp) {
 // ---------- 게이트 판정 ----------
 function resolveGate(gt) {
   gt.done = true;
-  const pickMatch = g.player.x < W / 2;           // 왼쪽 = 일치, 오른쪽 = 불일치
+  const pickMatch = leaderX() < W / 2;            // 금색 병사가 통과 기준           // 왼쪽 = 일치, 오른쪽 = 불일치
   const ok = pickMatch === gt.isMatch;
   g.total++;
   g.win.push(ok);
@@ -451,6 +452,9 @@ function resolveGate(gt) {
 }
 
 function showN(label, color) { banner('N = ' + g.N, 'N-Back ' + label, color); if (label === '상승!') sfx('nup'); }   // N 변경 알림
+// 통과 기준 병사(가운데)의 번호와 x 위치
+function leader() { return Math.floor((g.player.squad - 1) / 2); }
+function leaderX() { return g.player.x + (leader() - (g.player.squad - 1) / 2) * spacing(); }
 function spacing() { return Math.min(30, 270 / g.player.squad) * cfg.gap / 100; }
 function burst(x, y, n, color, sp) {
   for (let i = 0; i < n; i++) {
@@ -651,12 +655,16 @@ function draw() {
 
   // 플레이어 분대
   const p = g.player;
-  for (let i = 0; i < p.squad; i++) {
-    ctx.fillStyle = '#4fc3f7';
-    ctx.beginPath(); ctx.arc(p.x + (i - (p.squad - 1) / 2) * spacing(), p.y + (i % 2) * 14, 21, 0, 7); ctx.fill();
-    ctx.strokeStyle = '#e1f5fe'; ctx.lineWidth = 3; ctx.stroke();
-    if (i === Math.floor((p.squad - 1) / 2)) text(Math.max(0, p.hp), p.x + (i - (p.squad - 1) / 2) * spacing(), p.y + (i % 2) * 14 + 5, 15, '#06233a');
-  }
+  const lead = leader();
+  const soldier = i => {
+    const x = p.x + (i - (p.squad - 1) / 2) * spacing(), y = p.y + (i % 2) * 14;
+    ctx.fillStyle = i === lead ? '#ffd740' : '#4fc3f7';
+    ctx.beginPath(); ctx.arc(x, y, 21, 0, 7); ctx.fill();
+    ctx.strokeStyle = i === lead ? '#fff' : '#e1f5fe'; ctx.lineWidth = 3; ctx.stroke();
+    if (i === lead) text(Math.max(0, p.hp), x, y + 5, 15, '#06233a');
+  };
+  for (let i = 0; i < p.squad; i++) if (i !== lead) soldier(i);
+  soldier(lead);                                    // 기준 병사는 맨 위에 그림
 
   // 파티클
   for (const q of g.parts) {
