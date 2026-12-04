@@ -30,7 +30,7 @@
   #pad #o-shot{display:flex;flex-direction:column;gap:2px;background:rgba(11,15,26,.55);border:1px solid #6b7aa8;border-radius:12px;padding:5px 3px}
   #o-shot label{display:flex;align-items:center;gap:3px;color:#fff;font:bold 11px sans-serif;padding:4px 0;cursor:pointer;user-select:none;white-space:nowrap}
   #o-shot input{margin:0;width:13px;height:13px}
-  #pad button#o-def,#pad button#o-snd{width:auto;height:36px;cursor:pointer}
+  #pad button#o-def,#pad button#o-snd,#pad button#o-auto{width:auto;height:36px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -86,6 +86,7 @@
     <label><input type="radio" name="shot" value="fan">부채꼴</label>
   </div>
   <button id="o-def">기본값</button>
+  <button id="o-auto"></button>
   <button id="o-snd"></button>
 </div>
 <script>
@@ -128,7 +129,7 @@ function reset() {
 }
 
 // ---------- 저장 (IndexedDB, 닉네임별) ----------
-const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false, n: 1, sound: true};
+const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false, n: 1, sound: true, auto: true};
 let cfg = {...DEFAULTS}, db = null;
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const store = (name, rw) => db.transaction(name, rw ? 'readwrite' : 'readonly').objectStore(name);
@@ -300,6 +301,7 @@ $('b-save').onclick = async () => {
 // ---------- 게임 중 overlay 버튼 (PC: − + 클릭 / 터치: 위로 밀기 +, 아래로 밀기 -) ----------
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function padLabels() {
+  $('o-auto').textContent = cfg.auto ? 'N자동 ON' : 'N자동 OFF';
   $('o-snd').textContent = cfg.sound ? '소리 ON' : '소리 OFF';
   for (const x of document.getElementsByName('shot')) x.checked = x.value === cfg.shot;
   $('o-speed').textContent = '속도\n' + cfg.speed + '%';
@@ -360,10 +362,12 @@ $('o-def').onmousedown = e => e.preventDefault();
 $('o-def').onclick = () => {
   if (mode !== 'play') return;
   PAD['o-n'](DEFAULTS.n - g.N);
-  for (const k of ['speed', 'gap', 'hist', 'shot']) cfg[k] = DEFAULTS[k];
+  for (const k of ['speed', 'gap', 'hist', 'shot', 'auto']) cfg[k] = DEFAULTS[k];
   padLabels(); saveCfg();
 };
 
+$('o-auto').onmousedown = e => e.preventDefault();
+$('o-auto').onclick = () => { cfg.auto = !cfg.auto; g.win = []; padLabels(); saveCfg(); };
 $('o-snd').onmousedown = e => e.preventDefault();
 $('o-snd').onclick = () => { cfg.sound = !cfg.sound; initAudio(); padLabels(); saveCfg(); };
 
@@ -435,7 +439,7 @@ function resolveGate(gt) {
       float('보스 반격 -40점', '#ff5252');
     }
   }
-  if (g.win.length >= 6) {                          // 6회마다 N 조정
+  if (cfg.auto && g.win.length >= 6) {                          // 6회마다 N 조정
     const acc = g.win.filter(Boolean).length;
     if (acc >= 5 && g.N < 20) { g.N++; showN('상승!', '#ffd740'); }
     else if (acc <= 3 && g.N > 1) { g.N--; showN('하락', '#4fc3f7'); }
