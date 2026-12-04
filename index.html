@@ -25,6 +25,8 @@
   #pad{position:fixed;right:6px;top:calc(8vh + 20px);display:flex;flex-direction:column;gap:10px}
   #pad[hidden]{display:none}
   #pad button{width:58px;height:58px;border-radius:12px;border:1px solid #6b7aa8;background:rgba(11,15,26,.55);color:#fff;font:bold 11px/1.35 sans-serif;white-space:pre-line;touch-action:none;user-select:none;padding:0}
+  #pad .row{gap:4px}
+  #pad .row button.step{width:36px;font-size:22px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -35,7 +37,7 @@
     <p>달리면서 자동 사격! 적을 막으세요.<br>
     게이트 위의 도형이 N번 전 게이트와 같으면<br>왼쪽(일치), 다르면 오른쪽(불일치)으로 통과.<br>
     정답: +20점 &amp; 병력 +1 / 오답: -20점, 병력 -1<br>
-    게임 중 오른쪽 버튼: 위로 밀면 +, 아래로 밀면 -<br>
+    게임 중 오른쪽 버튼: PC는 − + 클릭, 터치는 위(+)·아래(−)로 밀기<br>
     이동: 마우스·터치 드래그 또는 ← → (A / D)</p>
     <p id="who"></p>
     <button class="main" id="b-start">시작</button>
@@ -201,7 +203,7 @@ $('b-save').onclick = async () => {
   showPanel('main');
 };
 
-// ---------- 게임 중 overlay 버튼 (위로 밀기 +, 아래로 밀기 -) ----------
+// ---------- 게임 중 overlay 버튼 (PC: − + 클릭 / 터치: 위로 밀기 +, 아래로 밀기 -) ----------
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function padLabels() {
   $('o-speed').textContent = '속도\n' + cfg.speed + '%';
@@ -219,16 +221,34 @@ const PAD = {
   },
   'o-hist':  d => cfg.hist = d > 0,
 };
-for (const [id, change] of Object.entries(PAD)) {
+const isPC = matchMedia('(pointer:fine)').matches;     // 마우스를 쓰는 환경
+function step(id, d) {
+  if (mode !== 'play') return;
+  PAD[id](d); padLabels(); saveCfg();
+}
+for (const id of Object.keys(PAD)) {
+  const el = $(id);
+  if (isPC) {                                          // 라벨 좌우에 − + 버튼
+    const row = document.createElement('div');
+    row.className = 'row';
+    el.replaceWith(row);
+    const btn = (label, d) => {
+      const x = document.createElement('button');
+      x.className = 'step'; x.textContent = label;
+      x.onmousedown = e => e.preventDefault();         // 포커스를 남기지 않음
+      x.onclick = () => step(id, d);
+      return x;
+    };
+    row.append(btn('−', -1), el, btn('+', 1));
+    continue;
+  }
   let y0 = null;
-  $(id).onpointerdown = e => { y0 = e.clientY; $(id).setPointerCapture(e.pointerId); };
-  $(id).onpointercancel = () => y0 = null;
-  $(id).onpointerup = e => {
-    if (y0 === null || mode !== 'play') return;
+  el.onpointerdown = e => { y0 = e.clientY; el.setPointerCapture(e.pointerId); };
+  el.onpointercancel = () => y0 = null;
+  el.onpointerup = e => {
+    if (y0 === null) return;
     const dy = e.clientY - y0; y0 = null;
-    if (Math.abs(dy) < 15) return;
-    change(dy < 0 ? 1 : -1);
-    padLabels(); saveCfg();
+    if (Math.abs(dy) >= 15) step(id, dy < 0 ? 1 : -1);
   };
 }
 
