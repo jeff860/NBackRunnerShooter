@@ -30,6 +30,7 @@
   #pad #o-shot{display:flex;flex-direction:column;gap:2px;background:rgba(11,15,26,.55);border:1px solid #6b7aa8;border-radius:12px;padding:5px 3px}
   #o-shot label{display:flex;align-items:center;gap:3px;color:#fff;font:bold 11px sans-serif;padding:4px 0;cursor:pointer;user-select:none;white-space:nowrap}
   #o-shot input{margin:0;width:13px;height:13px}
+  #pad button#o-def{width:auto;height:36px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -83,6 +84,7 @@
     <label><input type="radio" name="shot" value="focus">집중</label>
     <label><input type="radio" name="shot" value="fan">부채꼴</label>
   </div>
+  <button id="o-def">기본값</button>
 </div>
 <script>
 const W = 480;                              // 캔버스 폭
@@ -117,14 +119,14 @@ function reset() {
     t: 0, score: 0, kills: 0,
     player: {x: W/2, tx: W/2, hp: 100, squad: 1},
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
-    fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: 1, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
-    hist: [], N: 1, win: [],             // 자극 기록, 현재 N, 최근 판정
+    fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: cfg.n, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
+    hist: [], N: cfg.n, win: [],             // 자극 기록, 현재 N, 최근 판정
     correct: 0, total: 0, streak: 0, maxN: 1,
   };
 }
 
 // ---------- 저장 (IndexedDB, 닉네임별) ----------
-const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false};
+const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false, n: 1};
 let cfg = {...DEFAULTS}, db = null;
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const store = (name, rw) => db.transaction(name, rw ? 'readwrite' : 'readonly').objectStore(name);
@@ -233,6 +235,7 @@ const PAD = {
   'o-n':     d => {
     const before = g.N;
     g.N = clamp(g.N + d, 1, 4); g.win = [];
+    cfg.n = g.N;                               // 직접 고른 N은 다음 게임에도 유지
     if (g.N !== before) showN(d > 0 ? '상승!' : '하락', d > 0 ? '#ffd740' : '#4fc3f7');
     for (const gt of g.gates)                    // 화면에 있는 게이트는 새 N 기준으로 다시 판정
       if (!gt.done) gt.isMatch = g.hist[g.hist.length - 1 - g.N] === gt.idx;
@@ -274,6 +277,15 @@ for (const id of Object.keys(PAD)) {
 for (const x of document.getElementsByName('shot'))
   x.onchange = () => { cfg.shot = x.value; x.blur(); saveCfg(); };
 
+// 기본값 버튼: overlay 항목만 처음 값으로
+$('o-def').onmousedown = e => e.preventDefault();
+$('o-def').onclick = () => {
+  if (mode !== 'play') return;
+  PAD['o-n'](DEFAULTS.n - g.N);
+  for (const k of ['speed', 'gap', 'hist', 'shot']) cfg[k] = DEFAULTS[k];
+  padLabels(); saveCfg();
+};
+
 // ---------- 입력 ----------
 const keys = {};
 addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') toMenu(); });
@@ -297,7 +309,7 @@ function spawnGate(seed) {
     while (h.length >= n && idx === h[h.length - n]);   // 우연한 일치 방지
   }
   h.push(idx);
-  g.gates.push({y: seed ? 140 : -30, idx, isMatch, done: !!seed, seed: !!seed});
+  g.gates.push({y: seed && h.length === 1 ? 140 : -30, idx, isMatch, done: !!seed, seed: !!seed});
 }
 
 function rollHp() { return 10 + Math.floor(g.t * 0.5) + Math.floor(Math.random() * 15); }
