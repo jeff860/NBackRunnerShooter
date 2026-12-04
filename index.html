@@ -215,7 +215,9 @@ const PAD = {
   'o-speed': d => cfg.speed = clamp(cfg.speed + d * 10, 50, 200),
   'o-gap':   d => cfg.gap = clamp(cfg.gap + d * 10, 50, 200),
   'o-n':     d => {
+    const before = g.N;
     g.N = clamp(g.N + d, 1, 4); g.win = [];
+    if (g.N !== before) showN(d > 0 ? '상승!' : '하락', d > 0 ? '#ffd740' : '#4fc3f7');
     for (const gt of g.gates)                    // 화면에 있는 게이트는 새 N 기준으로 다시 판정
       if (!gt.done) gt.isMatch = g.hist[g.hist.length - 1 - g.N] === gt.idx;
   },
@@ -303,14 +305,15 @@ function resolveGate(gt) {
   }
   if (g.win.length >= 6) {                          // 6회마다 N 조정
     const acc = g.win.filter(Boolean).length;
-    if (acc >= 5 && g.N < 4) { g.N++; float('N-Back ' + g.N + ' 상승!', '#ffd740'); }
-    else if (acc <= 3 && g.N > 1) { g.N--; float('N-Back ' + g.N + ' 하락', '#4fc3f7'); }
+    if (acc >= 5 && g.N < 4) { g.N++; showN('상승!', '#ffd740'); }
+    else if (acc <= 3 && g.N > 1) { g.N--; showN('하락', '#4fc3f7'); }
     g.win = [];
     padLabels();
   }
   if (g.player.hp <= 0) mode = 'over';
 }
 
+function showN(label, color) { g.banner = {label, color, life: 2}; }   // N 변경 알림
 function spacing() { return Math.min(30, 270 / g.player.squad) * cfg.gap / 100; }
 function burst(x, y, n, color, sp) {
   for (let i = 0; i < n; i++) {
@@ -394,6 +397,7 @@ function update(dt) {
   g.parts = g.parts.filter(q => q.life > 0);
   g.floats.forEach(f => { f.life -= dt; f.y -= 40 * dt; });
   g.floats = g.floats.filter(f => f.life > 0);
+  if (g.banner && (g.banner.life -= dt) <= 0) g.banner = null;
 }
 
 // ---------- 그리기 ----------
@@ -434,6 +438,15 @@ function draw() {
   for (let y = -80 + off; y < H; y += 80) { ctx.beginPath(); ctx.moveTo(W / 2, y); ctx.lineTo(W / 2, y + 40); ctx.stroke(); }
 
   if (!g) { ctx.restore(); return; }
+
+  // N 변경 알림 (화면 중앙에 크게, 도형을 가리지 않게 게이트보다 먼저 그림)
+  if (g.banner) {
+    ctx.globalAlpha = Math.min(1, g.banner.life * 2);
+    ctx.fillStyle = 'rgba(0,0,0,.8)'; ctx.fillRect(0, H * .4 - 90, W, 160);
+    text('N = ' + g.N, W / 2, H * .4 + 10, 92, g.banner.color);
+    text('N-Back ' + g.banner.label, W / 2, H * .4 + 52, 28, '#fff');
+    ctx.globalAlpha = 1;
+  }
 
   // 게이트
   for (const gt of g.gates) {
