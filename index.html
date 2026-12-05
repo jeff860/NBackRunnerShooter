@@ -677,16 +677,12 @@ function draw() {
     if (gt.seed) {
       ctx.fillStyle = 'rgba(255,215,64,.2)'; ctx.fillRect(0, gt.y - 20, W, 40);
       text('기억하세요!', W / 2 + 110, gt.y + 8, 22, '#ffd740');
-      ctx.fillStyle = '#0b0f1a'; ctx.fillRect(W / 2 - 34, gt.y - 90, 68, 68);
-      drawSym(gt.idx, W / 2, gt.y - 56, 24);
       continue;
     }
     ctx.fillStyle = 'rgba(79,195,247,.28)'; ctx.fillRect(0, gt.y - 20, W / 2, 40);
     ctx.fillStyle = 'rgba(255,82,82,.28)';  ctx.fillRect(W / 2, gt.y - 20, W / 2, 40);
     text('일치', W / 4, gt.y + 8, 22, '#4fc3f7');
     text('불일치', W * 3 / 4, gt.y + 8, 22, '#ff5252');
-    ctx.fillStyle = '#0b0f1a'; ctx.fillRect(W / 2 - 34, gt.y - 90, 68, 68);
-    drawSym(gt.idx, W / 2, gt.y - 56, 24);
   }
 
   // 적
@@ -749,6 +745,13 @@ function draw() {
 
   // 떠오르는 텍스트
   for (const f of g.floats) { ctx.globalAlpha = Math.min(1, f.life); text(f.text, p.x, f.y, 20, f.color); ctx.globalAlpha = 1; }
+
+  // 게이트 도형: 적·총알·파티클에 가리지 않도록 마지막에 그림
+  for (const gt of g.gates) {
+    ctx.fillStyle = '#0b0f1a'; ctx.fillRect(W / 2 - 34, gt.y - 90, 68, 68);
+    ctx.strokeStyle = '#ffd740'; ctx.lineWidth = 3; ctx.strokeRect(W / 2 - 34, gt.y - 90, 68, 68);
+    drawSym(gt.idx, W / 2, gt.y - 56, 24);
+  }
 
   // HUD
   ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, W, 44);
