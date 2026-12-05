@@ -45,7 +45,8 @@
     이동: 마우스·터치 드래그 또는 방향키 (WASD)<br>
     게이트 판정은 금색 병사 위치 기준<br>
     3연속 정답: 필살 7초 (앞으로 나가 일찍 통과하면 유지) / 10문제마다 보스<br>
-    오답이면 특수 적 S 출현: 잡으면 기록 5초 표시</p>
+    오답이면 특수 적 S 출현: 잡으면 기록 5초 표시<br>
+    점수 30 이하면 보너스 B: 잡으면 필살 10초</p>
     <p id="who"></p>
     <button class="main" id="b-start">시작</button>
     <button id="b-set">설정</button>
@@ -129,7 +130,7 @@ function reset() {
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
     fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: cfg.n, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: cfg.n, win: [],             // 자극 기록, 현재 N, 최근 판정
-    correct: 0, total: 0, streak: 0, combo: 0, fx: null, fever: 0, boss: null, maxN: 1,
+    correct: 0, total: 0, streak: 0, combo: 0, fx: null, fever: 0, feverMax: 7, bonusUsed: false, boss: null, maxN: 1,
   };
 }
 
@@ -440,7 +441,7 @@ function resolveGate(gt) {
     resultFx(true);
     // 필살 중 7초 안에 다음 게이트를 못 넘으면 콤보 초기화 → 앞으로 가서 일찍 통과해야 유지
     if (g.combo >= 3 && g.fever <= 0.05) g.combo = 0;
-    if (++g.combo >= 3) { g.fever = 7; banner(g.combo + ' COMBO!', '7초 안에 다음 문제 통과!', '#ff9100'); sfx('combo'); }
+    if (++g.combo >= 3) { if (g.fever < 7) { g.fever = g.feverMax = 7; } banner(g.combo + ' COMBO!', '7초 안에 다음 문제 통과!', '#ff9100'); sfx('combo'); }
     if (boss) {                                       // 필살탄: 보스 체력 25%
       for (let i = 0; i < 20; i++) burst(g.player.x + (boss.x - g.player.x) * i / 20, g.player.y + (boss.y - g.player.y) * i / 20, 6, '#69f0ae', 200);
       sfx('boom');
@@ -523,7 +524,8 @@ function update(dt) {
     let tgt = null, best = 1e9;                       // aim: 가장 가까운 적 자동 조준
     if (cfg.shot === 'aim') for (const e of g.boss ? [...g.enemies, g.boss] : g.enemies) {
       const d = Math.hypot(e.x - p.x, e.y - p.y);
-      if (e.y > 0 && e.y < p.y - 40 && d < best) { best = d; tgt = e; }
+      const score = e.bonus ? d - 5000 : d;           // 보너스 적을 먼저 노림
+      if (e.y > 0 && e.y < p.y - 40 && score < best) { best = score; tgt = e; }
     }
     if (cfg.shot === 'focus') tgt = {x: p.x, y: p.y - 600};   // 분대 정면의 한 점으로 모음
     g.shots++;
@@ -559,6 +561,15 @@ function update(dt) {
   g.fever = Math.max(0, g.fever - dt * run);   // 게이트 간격과 같은 시간 기준
   updateBoss(dt, run);
 
+  // 위기 구제: 점수 30 이하가 되면 보너스 적 B (체력 30, 부딪혀도 감점 없음)
+  if (p.hp > 30) g.bonusUsed = false;
+  else if (p.hp > 0 && !g.bonusUsed) {
+    g.bonusUsed = true;
+    g.enemies.push({x: 60 + Math.random() * (W - 120), y: -40, hp: 30, max: 30, v: 70,
+      vx: Math.random() < .5 ? -60 : 60, flash: 0, r: 34, bonus: true});
+    float('보너스 B 등장!', '#69f0ae');
+  }
+
   // 적
   for (const e of g.enemies) {
     e.y += e.v * run * dt;
@@ -572,11 +583,11 @@ function update(dt) {
     for (const b of g.bullets)
       if (!b.hit && e.hp > 0 && Math.abs(b.x - e.x) < 32 && Math.abs(b.y - e.y) < 32) { b.hit = true; e.hp -= b.dmg; e.flash = 0.06; burst(b.x, b.y, 2, '#ffeb3b', 160); }
     e.flash -= dt;
-    if (Math.abs(e.y - p.y + 20) < 30 && e.hp > 0 && Math.abs(e.x - p.x) < 40 + (p.squad - 1) * spacing() / 2) { p.hp -= e.hp; sfx('hurt'); float('-' + e.hp + '점', '#ff5252'); e.hp = 0; e.escaped = true; if (e.max >= 10) g.shake = 0.4; burst(e.x, e.y, 30, '#ff5252', 300); }
+    if (!e.bonus && Math.abs(e.y - p.y + 20) < 30 && e.hp > 0 && Math.abs(e.x - p.x) < 40 + (p.squad - 1) * spacing() / 2) { p.hp -= e.hp; sfx('hurt'); float('-' + e.hp + '점', '#ff5252'); e.hp = 0; e.escaped = true; if (e.max >= 10) g.shake = 0.4; burst(e.x, e.y, 30, '#ff5252', 300); }
     else if (e.y > H + 40) e.hp = 0, e.escaped = true;
   }
   g.bullets = g.bullets.filter(b => !b.hit);
-  for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; sfx('boom'); if (e.special) { cfg.hist = true; g.histT = 5; padLabels(); float('S 처치! 기록 5초', '#ffd740'); } burst(e.x, e.y, 36, '#ff9100', 380); burst(e.x, e.y, 14, '#fff', 450); g.parts.push({ring: true, x: e.x, y: e.y, r: 20, life: 0.3}); }
+  for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; sfx('boom'); if (e.bonus) { g.fever = g.feverMax = 10; banner('필살 10초!', '보너스 처치', '#69f0ae'); sfx('combo'); } if (e.special) { cfg.hist = true; g.histT = 5; padLabels(); float('S 처치! 기록 5초', '#ffd740'); } burst(e.x, e.y, 36, '#ff9100', 380); burst(e.x, e.y, 14, '#fff', 450); g.parts.push({ring: true, x: e.x, y: e.y, r: 20, life: 0.3}); }
   g.enemies = g.enemies.filter(e => e.hp > 0);
   if (p.hp <= 0) mode = 'over';
 
@@ -691,7 +702,12 @@ function draw() {
     ctx.strokeStyle = '#ff8a80'; ctx.lineWidth = 3; ctx.stroke();
     ctx.fillStyle = '#300'; ctx.fillRect(e.x - 28, e.y - 44, 56, 6);
     ctx.fillStyle = '#ff5252'; ctx.fillRect(e.x - 28, e.y - 44, 56 * e.hp / e.max, 6);
-    if (e.special) {                                    // 특수 적: 금색 테두리 + S
+    if (e.bonus) {                                      // 보너스 적: 초록 + B
+      ctx.fillStyle = '#2e7d32'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#b9f6ca'; ctx.lineWidth = 5; ctx.stroke();
+      text('B', e.x, e.y + 4, 34, '#fff');
+      text(e.hp, e.x, e.y + 24, 16, '#b9f6ca');
+    } else if (e.special) {                             // 특수 적: 금색 테두리 + S
       ctx.fillStyle = '#6a1b9a'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill();
       ctx.strokeStyle = '#ffd740'; ctx.lineWidth = 5; ctx.stroke();
       text('S', e.x, e.y + 4, 34, '#ffd740');
@@ -740,7 +756,7 @@ function draw() {
     const y = p.y - 100, x = clamp(p.x, 90, W - 150);   // 오른쪽 버튼에 가리지 않게
     text('필살 ' + (g.fever / (cfg.speed / 100)).toFixed(1) + '초', x, y, 24, g.fever < 2 ? '#ff5252' : '#ff9100');
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(x - 60, y + 8, 120, 8);
-    ctx.fillStyle = '#ff9100'; ctx.fillRect(x - 60, y + 8, 120 * g.fever / 7, 8);
+    ctx.fillStyle = '#ff9100'; ctx.fillRect(x - 60, y + 8, 120 * g.fever / g.feverMax, 8);
   }
 
   // 떠오르는 텍스트
