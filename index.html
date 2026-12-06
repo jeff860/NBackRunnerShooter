@@ -49,8 +49,15 @@
     점수 30 이하면 보너스 B: 잡으면 필살 10초</p>
     <p id="who"></p>
     <button class="main" id="b-start">시작</button>
+    <button id="b-chal">N 도전 모드</button>
     <button id="b-set">설정</button>
     <button id="b-rank">랭킹</button>
+  </div>
+  <div class="panel" id="p-chal" hidden>
+    <h1>N 도전 모드</h1>
+    <p>정답 <b>100개</b> 누적 또는 <b>50연속</b> 정답이면 다음 N이 열립니다.<br>도전 중에는 N이 고정됩니다.</p>
+    <div id="c-list"></div>
+    <button id="b-back3">뒤로</button>
   </div>
   <div class="panel" id="p-set" hidden>
     <h1>설정</h1>
@@ -123,19 +130,22 @@ const SYMS = [
 
 let mode = 'title', g;
 
-function reset() {
+function reset(chal) {
+  const n0 = chal || cfg.n;
   g = {
+    chal: chal || 0,
     t: 0, score: 0, kills: 0,
     player: {x: W/2, tx: W/2, y: PY, up: 0, tup: 0, hp: 100, squad: 1},
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
-    fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: cfg.n, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
-    hist: [], N: cfg.n, win: [],             // 자극 기록, 현재 N, 최근 판정
+    fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: n0, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
+    hist: [], N: n0, win: [],             // 자극 기록, 현재 N, 최근 판정
     correct: 0, total: 0, streak: 0, combo: 0, fx: null, fever: 0, feverMax: 7, bonusUsed: false, boss: null, maxN: 1,
   };
+  g.maxN = n0;
 }
 
 // ---------- 저장 (IndexedDB, 닉네임별) ----------
-const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false, n: 1, sound: true, auto: true, mob: 'hp', cnt: 1};
+const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false, n: 1, sound: true, auto: true, mob: 'hp', cnt: 1, unlocked: 1, prog: {}};
 let cfg = {...DEFAULTS}, db = null;
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const store = (name, rw) => db.transaction(name, rw ? 'readwrite' : 'readonly').objectStore(name);
@@ -243,7 +253,7 @@ const SHOTS = ['aim', 'front', 'focus', 'fan'];
 let draft;                                       // 설정 화면에서 편집 중인 값
 function showPanel(name) {
   $('menu').classList.toggle('hide', !name);
-  for (const n of ['main', 'set', 'rank']) $('p-' + n).hidden = n !== name;
+  for (const n of ['main', 'set', 'rank', 'chal']) $('p-' + n).hidden = n !== name;
   $('who').textContent = '플레이어: ' + cfg.nick;
 }
 function fillSettings() {
@@ -273,15 +283,42 @@ async function showRank(mine) {
   });
   if (!list.length) t.insertRow().insertCell().textContent = '아직 기록이 없습니다.';
 }
+// N 도전 모드: 단계별 진행 (정답 누적 100개 또는 50연속 정답이면 다음 N이 열림)
+const CHAL_PASS = 100, CHAL_COMBO = 50, CHAL_MAX = 10;
+function showChal() {
+  showPanel('chal');
+  const box = $('c-list'); box.textContent = '';
+  for (let n = 1; n <= CHAL_MAX; n++) {
+    const pr = cfg.prog[n] || {c: 0, best: 0}, open = n <= cfg.unlocked, done = n < cfg.unlocked;
+    const b = document.createElement('button');
+    b.textContent = (open ? (done ? '✔ ' : '▶ ') : '🔒 ') + 'N' + n + (open ? '  정답 ' + Math.min(pr.c, CHAL_PASS) + '/' + CHAL_PASS + '  연속 ' + Math.min(pr.best, CHAL_COMBO) + '/' + CHAL_COMBO : '');
+    b.disabled = !open;
+    if (open && !done) b.className = 'main';
+    b.onclick = () => { if (matchMedia('(pointer:coarse)').matches) fullscreen(); start(n); };
+    box.append(b);
+  }
+}
+function chalProgress() {                            // 정답을 맞힐 때마다 호출
+  const n = g.chal, pr = cfg.prog[n] || (cfg.prog[n] = {c: 0, best: 0});
+  pr.c++; pr.best = Math.max(pr.best, g.streak);
+  if ((pr.c >= CHAL_PASS || g.streak >= CHAL_COMBO) && cfg.unlocked === n) {
+    if (n < CHAL_MAX) { cfg.unlocked = n + 1; banner('N' + (n + 1) + ' 열림!', 'N' + n + ' 도전 성공', '#ffd740'); }
+    else banner('전체 클리어!', 'N10 도전 성공', '#ffd740');
+    sfx('nup');
+  }
+  saveCfg();
+}
 function fullscreen() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
 }
-function start() { initAudio(); reset(); cfg.hist = false; mode = 'play'; showPanel(null); document.activeElement.blur(); padLabels(); $('pad').hidden = false; }
+function start(chal) { initAudio(); reset(chal); cfg.hist = false; mode = 'play'; showPanel(null); document.activeElement.blur(); padLabels(); $('pad').hidden = false; }
 function toMenu() {
   if (mode !== 'over' || performance.now() - g.overAt < 800) return;   // 실수로 바로 넘어가지 않게
   mode = 'title'; g = null; showPanel('main');
 }
 $('b-start').onclick = () => { if (matchMedia('(pointer:coarse)').matches) fullscreen(); start(); };
+$('b-chal').onclick = showChal;
+$('b-back3').onclick = () => showPanel('main');
 $('b-set').onclick = () => { draft = {...cfg}; fillSettings(); showPanel('set'); };
 $('b-rank').onclick = () => { showPanel('rank'); showRank(true); };
 $('b-back1').onclick = $('b-back2').onclick = () => showPanel('main');
@@ -295,6 +332,7 @@ $('s-nick').onchange = async e => {              // 기존 닉네임이면 그 �
   draft.nick = e.target.value.trim() || DEFAULTS.nick;
   const saved = db && await req(store('users').get(draft.nick));
   if (saved) draft = {...DEFAULTS, ...saved};
+  else { draft.unlocked = 1; draft.prog = {}; }          // 새 닉네임은 도전 기록 없이 시작
   fillSettings();
 };
 $('b-save').onclick = async () => {
@@ -309,7 +347,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function padLabels() {
   $('o-cnt').textContent = '적 수\n' + cfg.cnt + '배';
   $('o-move').textContent = cfg.move === 'side' ? '이동:좌우' : '이동:추적';
-  $('o-auto').textContent = cfg.auto ? 'N자동 ON' : 'N자동 OFF';
+  $('o-auto').textContent = g.chal ? 'N고정' : cfg.auto ? 'N자동 ON' : 'N자동 OFF';
   $('o-snd').textContent = cfg.sound ? '소리 ON' : '소리 OFF';
   for (const x of document.getElementsByName('shot')) x.checked = x.value === cfg.shot;
   $('o-speed').textContent = '속도\n' + cfg.speed + '%';
@@ -323,9 +361,10 @@ const PAD = {
   'o-gap':   d => cfg.gap = clamp(cfg.gap + d * 10, 50, 200),
   'o-cnt':   d => cfg.cnt = clamp(cfg.cnt + d * 0.5, 0.5, 5),
   'o-n':     d => {
+    if (g.chal) return;                            // 도전 중에는 N 고정
     const before = g.N;
     g.N = clamp(g.N + d, 1, 20); g.win = [];
-    cfg.n = g.N;                               // 직접 고른 N은 다음 게임에도 유지
+    if (!g.chal) cfg.n = g.N;                  // 직접 고른 N은 다음 게임에도 유지
     if (g.N !== before) showN(d > 0 ? '상승!' : '하락', d > 0 ? '#ffd740' : '#4fc3f7');
     for (const gt of g.gates)                    // 화면에 있는 게이트는 새 N 기준으로 다시 판정
       if (!gt.done) gt.isMatch = g.hist[g.hist.length - 1 - g.N] === gt.idx;
@@ -433,7 +472,8 @@ function resolveGate(gt) {
   g.win.push(ok);
   const boss = g.boss;                              // 이번 판정 전에 있던 보스
   if (ok) {
-    g.correct++; g.streak++; g.maxN = Math.max(g.maxN, g.N); g.score += 100 + g.streak * 10;
+    g.correct++; g.streak++; g.maxN = Math.max(g.maxN, g.N);
+    if (g.chal) chalProgress(); g.score += 100 + g.streak * 10;
     g.player.squad = Math.min(10, g.player.squad + 1);
     g.player.hp += 20;
     float('+20점 병력 추가', '#69f0ae');
@@ -461,7 +501,7 @@ function resolveGate(gt) {
       float('보스 반격 -40점', '#ff5252');
     }
   }
-  if (cfg.auto && g.win.length >= 6) {                          // 6회마다 N 조정
+  if (cfg.auto && !g.chal && g.win.length >= 6) {                          // 6회마다 N 조정
     const acc = g.win.filter(Boolean).length;
     if (acc >= 5 && g.N < 20) { g.N++; showN('상승!', '#ffd740'); }
     else if (acc <= 3 && g.N > 1) { g.N--; showN('하락', '#4fc3f7'); }
@@ -769,6 +809,12 @@ function draw() {
     drawSym(gt.idx, W / 2, gt.y - 56, 24);
   }
 
+  // 도전 진행 표시
+  if (g.chal) {
+    const pr = cfg.prog[g.chal] || {c: 0, best: 0};
+    text('도전 N' + g.chal + '   정답 ' + pr.c + '/' + CHAL_PASS + '   연속 ' + g.streak + '/' + CHAL_COMBO, W / 2, H - 34, 16, '#ffd740');
+  }
+
   // HUD
   ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, W, 44);
   text('점수 ' + g.score, 12, 29, 20, '#fff', 'left');
@@ -792,7 +838,8 @@ function frame(now) {
   if (mode === 'over' && !g.overAt) { g.overAt = performance.now(); saveScore(); $('pad').hidden = true; }
   if (mode === 'over') overlay('GAME OVER', [
     `점수 ${g.score}   처치 ${g.kills}`,
-    `최고 N ${g.maxN}   정답 ${g.correct}   오답 ${g.total - g.correct}`]);
+    `최고 N ${g.maxN}   정답 ${g.correct}   오답 ${g.total - g.correct}`,
+    ...(g.chal ? [`도전 N${g.chal}: 누적 정답 ${(cfg.prog[g.chal] || {c: 0}).c}/${CHAL_PASS}`] : [])]);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
