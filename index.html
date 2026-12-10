@@ -43,6 +43,7 @@
     정답: +20점 &amp; 병력 +1 / 오답: -20점, 병력 -1<br>
     게임 중 오른쪽 버튼: PC는 − + 클릭, 터치는 위(+)·아래(−)로 밀기<br>
     이동: 마우스·터치 드래그 또는 방향키 (WASD)<br>
+    적 터치(클릭): 그 적에게 집중 사격<br>
     게이트 판정은 금색 병사 위치 기준<br>
     3연속 정답: 필살 7초 (오답 전까지 콤보 유지) / 10문제마다 보스<br>
     오답이면 특수 적 S 출현: 잡으면 기록 5초 표시<br>
@@ -438,8 +439,29 @@ function aim(e) {                                    // 포인터 위치로 분�
   g.player.tx = px(e);
   g.player.tup = PY - y;
 }
-cv.addEventListener('pointermove', e => { if (mode === 'play') aim(e); });
-cv.addEventListener('pointerdown', e => { if (mode === 'play') aim(e); else toMenu(); });
+function enemyAt(e) {                                // 터치한 곳의 적 (보스 포함)
+  const r = cv.getBoundingClientRect(), x = px(e), y = (e.clientY - r.top) / r.height * H;
+  let hit = null, best = 1e9;
+  for (const t of g.boss ? [...g.enemies, g.boss] : g.enemies) {
+    const d = Math.hypot(t.x - x, t.y - y);
+    if (d < (t === g.boss ? 70 : t.r) + 15 && d < best) { best = d; hit = t; }
+  }
+  return hit;
+}
+let moveId = null;                                   // 분대를 움직이는 손가락 (두 번째 손가락은 이동에 관여 안 함)
+cv.addEventListener('pointerdown', e => {
+  if (mode !== 'play') { toMenu(); return; }
+  if (e.isPrimary) moveId = null;
+  const t = enemyAt(e);
+  if (t) { g.lock = t; return; }                     // 적 터치: 집중 사격
+  if (moveId === null) { moveId = e.pointerId; aim(e); }
+});
+cv.addEventListener('pointermove', e => { if (mode === 'play' && (e.pointerType === 'mouse' || e.pointerId === moveId)) aim(e); });
+for (const type of ['pointerup', 'pointercancel'])
+  cv.addEventListener(type, e => { if (e.pointerId === moveId) moveId = null; });
+// 두 번째 손가락은 click 이벤트가 생기지 않으므로 overlay 토글·라디오는 직접 눌러 줌
+for (const el of document.querySelectorAll('#o-shot label, #o-hist, #o-mob, #o-move, #o-def, #o-snd, #o-auto'))
+  el.addEventListener('pointerup', e => { if (e.pointerType === 'touch' && !e.isPrimary) el.click(); });
 
 // ---------- 스폰 ----------
 function spawnGate(seed) {
@@ -550,7 +572,7 @@ function update(dt) {
   p.x += (p.tx - p.x) * Math.min(1, dt * 28);
   if (keys['arrowup'] || keys['w']) p.tup += 700 * dt;
   if (keys['arrowdown'] || keys['s']) p.tup -= 700 * dt;
-  p.tup = clamp(p.tup, 0, PY * 0.5);                  // 화면 아래쪽 절반까지
+  p.tup = clamp(p.tup, 0, PY - 40);                   // 화면 맨 위까지
   p.up += (p.tup - p.up) * Math.min(1, dt * 28);
   p.y = PY - p.up;
 
@@ -560,18 +582,20 @@ function update(dt) {
     g.fireT = 0.08 * 100 / cfg.fire / (g.fever > 0 ? 2 : 1);
     sfx('shot');
     let tgt = null, best = 1e9;                       // aim: 가장 가까운 적 자동 조준
-    if (cfg.shot === 'aim') for (const e of g.boss ? [...g.enemies, g.boss] : g.enemies) {
+    if (g.lock && g.lock !== g.boss && !g.enemies.includes(g.lock)) g.lock = null;
+    if (g.lock) tgt = g.lock;
+    else if (cfg.shot === 'aim') for (const e of g.boss ? [...g.enemies, g.boss] : g.enemies) {
       const d = Math.hypot(e.x - p.x, e.y - p.y);
       const score = e.bonus ? d - 5000 : d;           // 보너스 적을 먼저 노림
       if (e.y > 0 && e.y < p.y - 40 && score < best) { best = score; tgt = e; }
     }
-    if (cfg.shot === 'focus') tgt = {x: p.x, y: p.y - 600};   // 분대 정면의 한 점으로 모음
+    if (!g.lock && cfg.shot === 'focus') tgt = {x: p.x, y: p.y - 600};   // 분대 정면의 한 점으로 모음
     g.shots++;
     for (let i = 0; i < p.squad; i++) {
       const x = p.x + (i - (p.squad - 1) / 2) * spacing(), y = p.y - 40;
       let dx = 0, dy = -1;                            // front: 자기 앞으로만
       if (tgt) { const l = Math.hypot(tgt.x - x, tgt.y - y) || 1; dx = (tgt.x - x) / l; dy = (tgt.y - y) / l; }
-      if (cfg.shot === 'fan') {                       // 총알 수는 그대로, 7방향을 돌아가며 발사
+      if (!g.lock && cfg.shot === 'fan') {                       // 총알 수는 그대로, 7방향을 돌아가며 발사
         const a = ((g.shots + i) % 7 - 3) * 0.2;
         dx = Math.sin(a); dy = -Math.cos(a);
       }
@@ -780,6 +804,14 @@ function draw() {
     else { ctx.fillStyle = q.color; ctx.fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size); }
   }
   ctx.globalAlpha = 1;
+
+  // 지정한 적 표시
+  if (g.lock && (g.lock === g.boss || g.enemies.includes(g.lock))) {
+    const t = g.lock, z = (t === g.boss ? 70 : t.r) + 10;
+    ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(t.x, t.y, z, 0, 7);
+    for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(t.x + ax * (z - 8), t.y + ay * (z - 8)); ctx.lineTo(t.x + ax * (z + 10), t.y + ay * (z + 10)); }
+    ctx.stroke();
+  }
 
   // 도형 히스토리 (아직 판정 전인 게이트의 도형은 제외, 오른쪽이 가장 최근)
   if (cfg.hist) {
