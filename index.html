@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>N-Back Runner Shooter</title>
+<!-- 홈 화면에 추가하면 주소창 없이 열림 -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b0f1a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
   html,body{margin:0;height:100%;background:#0b0f1a;overflow:hidden;touch-action:none}
   body{position:fixed;top:0;left:0;width:100%;display:flex;justify-content:center;align-items:center}
@@ -319,6 +326,8 @@ function toMenu() {
   if (mode !== 'over' || performance.now() - g.overAt < 800) return;   // 실수로 바로 넘어가지 않게
   mode = 'title'; g = null; showPanel('main');
 }
+// 첫 화면에서도 처음 터치하면 전체 화면 (입력칸은 제외)
+$('menu').addEventListener('pointerup', e => { if (e.pointerType === 'touch' && !e.target.closest('input')) fullscreen(); });
 $('b-start').onclick = () => { if (matchMedia('(pointer:coarse)').matches) fullscreen(); start(); };
 $('b-chal').onclick = showChal;
 $('b-back3').onclick = () => showPanel('main');
