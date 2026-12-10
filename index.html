@@ -44,7 +44,7 @@
     게임 중 오른쪽 버튼: PC는 − + 클릭, 터치는 위(+)·아래(−)로 밀기<br>
     이동: 마우스·터치 드래그 또는 방향키 (WASD)<br>
     게이트 판정은 금색 병사 위치 기준<br>
-    3연속 정답: 필살 7초 (앞으로 나가 일찍 통과하면 유지) / 10문제마다 보스<br>
+    3연속 정답: 필살 7초 (오답 전까지 콤보 유지) / 10문제마다 보스<br>
     오답이면 특수 적 S 출현: 잡으면 기록 5초 표시<br>
     점수 30 이하면 보너스 B: 잡으면 필살 10초</p>
     <p id="who"></p>
@@ -479,9 +479,7 @@ function resolveGate(gt) {
     float('+20점 병력 추가', '#69f0ae');
     sfx('ok');
     resultFx(true);
-    // 필살 중 7초 안에 다음 게이트를 못 넘으면 콤보 초기화 → 앞으로 가서 일찍 통과해야 유지
-    if (g.combo >= 3 && g.fever <= 0.05) g.combo = 0;
-    if (++g.combo >= 3) { if (g.fever < 7) { g.fever = g.feverMax = 7; } banner(g.combo + ' COMBO!', '7초 안에 다음 문제 통과!', '#ff9100'); sfx('combo'); }
+    if (++g.combo >= 3) { if (g.fever < 7) { g.fever = g.feverMax = 7; } banner(g.combo + ' COMBO!', '필살 모드 7초', '#ff9100'); sfx('combo'); }
     if (boss) {                                       // 필살탄: 보스 체력 25%
       for (let i = 0; i < 20; i++) burst(g.player.x + (boss.x - g.player.x) * i / 20, g.player.y + (boss.y - g.player.y) * i / 20, 6, '#69f0ae', 200);
       sfx('boom');
