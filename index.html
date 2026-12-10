@@ -31,6 +31,7 @@
   #o-shot label{display:flex;align-items:center;gap:3px;color:#fff;font:bold 11px sans-serif;padding:4px 0;cursor:pointer;user-select:none;white-space:nowrap}
   #o-shot input{margin:0;width:13px;height:13px}
   #pad button#o-hist,#pad button#o-mob,#pad button#o-move,#pad button#o-def,#pad button#o-snd,#pad button#o-auto{width:auto;height:32px;cursor:pointer}
+  #pad button#o-quit{position:fixed;left:6px;top:100px;width:auto;height:34px;padding:0 10px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -102,6 +103,7 @@
   <button id="o-def">기본값</button>
   <button id="o-auto"></button>
   <button id="o-snd"></button>
+  <button id="o-quit">■ 중단</button>
 </div>
 <script>
 const W = 480;                              // 캔버스 폭
@@ -424,6 +426,22 @@ $('o-auto').onclick = () => { cfg.auto = !cfg.auto; g.win = []; padLabels(); sav
 $('o-snd').onmousedown = e => e.preventDefault();
 $('o-snd').onclick = () => { cfg.sound = !cfg.sound; initAudio(); padLabels(); saveCfg(); };
 
+// 게임 중단: 실수 방지를 위해 2초 안에 한 번 더 눌러야 첫 메뉴로
+let quitAt = -Infinity;
+$('o-quit').onmousedown = e => e.preventDefault();
+$('o-quit').onclick = () => {
+  if (mode !== 'play') return;
+  if (performance.now() - quitAt > 2000) {
+    quitAt = performance.now();
+    $('o-quit').textContent = '한 번 더!';
+    setTimeout(() => $('o-quit').textContent = '■ 중단', 2000);
+    return;
+  }
+  quitAt = -Infinity; $('o-quit').textContent = '■ 중단';
+  if (g.total) saveScore();                          // 푼 문제가 있으면 기록 남김
+  mode = 'title'; g = null; $('pad').hidden = true; showPanel('main');
+};
+
 // ---------- 입력 ----------
 const keys = {};
 addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') toMenu(); });
@@ -460,7 +478,7 @@ cv.addEventListener('pointermove', e => { if (mode === 'play' && (e.pointerType 
 for (const type of ['pointerup', 'pointercancel'])
   cv.addEventListener(type, e => { if (e.pointerId === moveId) moveId = null; });
 // 두 번째 손가락은 click 이벤트가 생기지 않으므로 overlay 토글·라디오는 직접 눌러 줌
-for (const el of document.querySelectorAll('#o-shot label, #o-hist, #o-mob, #o-move, #o-def, #o-snd, #o-auto'))
+for (const el of document.querySelectorAll('#o-shot label, #o-hist, #o-mob, #o-move, #o-def, #o-snd, #o-auto, #o-quit'))
   el.addEventListener('pointerup', e => { if (e.pointerType === 'touch' && !e.isPrimary) el.click(); });
 
 // ---------- 스폰 ----------
