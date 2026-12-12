@@ -11,6 +11,7 @@
   @supports (height:100dvh){body{height:100dvh}}
   #menu{position:fixed;inset:0;display:flex;justify-content:center;align-items:center;font-family:sans-serif;color:#e0e8ff;overflow:auto;touch-action:pan-y}
   #menu.hide{display:none}
+  .panel,#pad{zoom:var(--ui,1)}
   .panel{width:min(86vw,340px);max-height:94%;overflow:auto;background:rgba(11,15,26,.94);border-radius:14px;padding:20px;box-sizing:border-box;text-align:center}
   .panel h1{color:#ffd740;font-size:24px;margin:0 0 12px}
   .panel p{font-size:13px;line-height:1.6;margin:8px 0}
@@ -112,6 +113,8 @@ const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 
 // 화면 비율에 맞춰 세로 길이 조절 (800 ~ 1150)
 function resize() {
+  // 터치 기기에서 브라우저가 페이지를 넓게(예: 980px) 배치하면 메뉴·버튼이 작아 보임 → 폭에 비례해 확대
+  document.documentElement.style.setProperty('--ui', matchMedia('(pointer:coarse)').matches ? Math.max(1, innerWidth / 420) : 1);
   H = Math.max(800, Math.min(1150, Math.round(W * innerHeight / innerWidth)));
   PY = H - 110;
   cv.height = H;
