@@ -172,9 +172,16 @@ async function openDB() {
   } catch (err) { console.warn('저장소를 사용할 수 없음', err); }
   showPanel('main');
 }
+// 실전 모드는 난이도 항목을 기본값으로 플레이. 사용자가 저장한 값은 keep에 두었다가 되돌림
+let keep = null;
+function restoreCfg() { if (keep) { Object.assign(cfg, keep); keep = null; } }
+function realCfg() {
+  keep = {};
+  for (const k of ['fire', 'move', 'speed', 'gap', 'shot', 'auto', 'mob', 'cnt']) { keep[k] = cfg[k]; cfg[k] = DEFAULTS[k]; }
+}
 async function saveCfg() {
   if (!db) return;
-  await req(store('users', true).put({...cfg}));
+  await req(store('users', true).put({...cfg, ...keep}));
   await req(store('meta', true).put(cfg.nick, 'lastNick'));
 }
 function saveScore() {
@@ -299,7 +306,7 @@ function showChal(real) {
   const [u, key, name] = chalKeys(real);
   showPanel('chal');
   $('c-title').textContent = 'N ' + name + ' 모드';
-  $('c-note').textContent = real ? '오른쪽 버튼은 보이기만 하고 동작하지 않습니다.' : '';
+  $('c-note').textContent = real ? '기본값으로 플레이합니다. 오른쪽 버튼은 보이기만 하고 동작하지 않습니다.' : '';
   const box = $('c-list'); box.textContent = '';
   for (let n = 1; n <= CHAL_MAX; n++) {
     const pr = cfg[key][n] || {c: 0, best: 0}, open = n <= cfg[u], done = n < cfg[u];
@@ -328,10 +335,10 @@ function lockPad(on) {                               // 실전 모드: 중단 �
   for (const x of $('pad').querySelectorAll('button, input')) x.disabled = on && x.id !== 'o-quit';
   $('pad').classList.toggle('locked', on);
 }
-function start(chal, real) { initAudio(); reset(chal, real); lockPad(g.real); cfg.hist = false; mode = 'play'; showPanel(null); document.activeElement.blur(); padLabels(); $('pad').hidden = false; }
+function start(chal, real) { initAudio(); restoreCfg(); if (real) realCfg(); reset(chal, real); lockPad(g.real); cfg.hist = false; mode = 'play'; showPanel(null); document.activeElement.blur(); padLabels(); $('pad').hidden = false; }
 function toMenu() {
   if (mode !== 'over' || performance.now() - g.overAt < 800) return;   // 실수로 바로 넘어가지 않게
-  mode = 'title'; g = null; showPanel('main');
+  restoreCfg(); mode = 'title'; g = null; showPanel('main');
 }
 $('b-start').onclick = () => { if (matchMedia('(pointer:coarse)').matches) fullscreen(); start(); };
 $('b-chal').onclick = () => showChal(false);
@@ -454,7 +461,7 @@ $('o-quit').onclick = () => {
   }
   quitAt = -Infinity; $('o-quit').textContent = '■ 중단';
   if (g.total) saveScore();                          // 푼 문제가 있으면 기록 남김
-  mode = 'title'; g = null; $('pad').hidden = true; showPanel('main');
+  restoreCfg(); mode = 'title'; g = null; $('pad').hidden = true; showPanel('main');
 };
 
 // ---------- 입력 ----------
