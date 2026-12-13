@@ -60,7 +60,7 @@
   </div>
   <div class="panel" id="p-chal" hidden>
     <h1 id="c-title">N 도전 모드</h1>
-    <p>정답 <b>100개</b> 누적 또는 <b>50연속</b> 정답이면 다음 N이 열립니다.<br>도전 중에는 N이 고정됩니다.</p>
+    <p id="c-rule">정답 <b>100개</b> 누적 또는 <b>50연속</b> 정답이면 다음 N이 열립니다.<br>도전 중에는 N이 고정됩니다.</p>
     <p id="c-note"></p>
     <div id="c-list"></div>
     <button id="b-back3">뒤로</button>
@@ -175,9 +175,14 @@ async function openDB() {
 // 실전 모드는 난이도 항목을 기본값으로 플레이. 사용자가 저장한 값은 keep에 두었다가 되돌림
 let keep = null;
 function restoreCfg() { if (keep) { Object.assign(cfg, keep); keep = null; } }
-function realCfg() {
+// 실전 단계별 [속도%, 적 수 배율, 통과 누적 정답, 통과 연속 정답]
+const REAL = [[200, 2, 100, 50], [150, 1.5, 100, 50], [100, .8, 100, 50], [100, 1, 70, 30], [110, 1, 70, 30],
+  [110, 1.2, 70, 30], [100, 1.2, 50, 20], [100, 1.4, 50, 20], [90, 1.4, 50, 20], [90, 1.5, 50, 20]];
+function realCfg(n) {
+  const [speed, cnt] = REAL[n - 1];
+  const fixed = {fire: 100, gap: 100, auto: true, shot: 'focus', mob: 'count', move: 'chase', speed, cnt};
   keep = {};
-  for (const k of ['fire', 'move', 'speed', 'gap', 'shot', 'auto', 'mob', 'cnt']) { keep[k] = cfg[k]; cfg[k] = DEFAULTS[k]; }
+  for (const k in fixed) { keep[k] = cfg[k]; cfg[k] = fixed[k]; }
 }
 async function saveCfg() {
   if (!db) return;
@@ -302,16 +307,18 @@ async function showRank(mine) {
 // N 도전 모드: 단계별 진행 (정답 누적 100개 또는 50연속 정답이면 다음 N이 열림)
 const CHAL_PASS = 100, CHAL_COMBO = 50, CHAL_MAX = 10;
 const chalKeys = real => real ? ['realUnlocked', 'realProg', '실전'] : ['unlocked', 'prog', '도전'];
+const chalGoal = (real, n) => real ? REAL[n - 1].slice(2) : [CHAL_PASS, CHAL_COMBO];
 function showChal(real) {
   const [u, key, name] = chalKeys(real);
   showPanel('chal');
   $('c-title').textContent = 'N ' + name + ' 모드';
-  $('c-note').textContent = real ? '기본값으로 플레이합니다. 오른쪽 버튼은 보이기만 하고 동작하지 않습니다.' : '';
+  $('c-rule').innerHTML = (real ? '통과 기준(누적 정답 / 연속 정답)은 단계마다 다릅니다.' : '정답 <b>100개</b> 누적 또는 <b>50연속</b> 정답이면 다음 N이 열립니다.') + '<br>도전 중에는 N이 고정됩니다.';
+  $('c-note').textContent = real ? '집중 발사 · 적 다수 · 추적. 단계별 속도·적 수가 고정되며 오른쪽 버튼은 보이기만 하고 동작하지 않습니다.' : '';
   const box = $('c-list'); box.textContent = '';
   for (let n = 1; n <= CHAL_MAX; n++) {
-    const pr = cfg[key][n] || {c: 0, best: 0}, open = n <= cfg[u], done = n < cfg[u];
+    const pr = cfg[key][n] || {c: 0, best: 0}, open = n <= cfg[u], done = n < cfg[u], [pass, combo] = chalGoal(real, n);
     const b = document.createElement('button');
-    b.textContent = (open ? (done ? '✔ ' : '▶ ') : '🔒 ') + 'N' + n + (open ? '  정답 ' + Math.min(pr.c, CHAL_PASS) + '/' + CHAL_PASS + '  연속 ' + Math.min(pr.best, CHAL_COMBO) + '/' + CHAL_COMBO : '');
+    b.textContent = (open ? (done ? '✔ ' : '▶ ') : '🔒 ') + 'N' + n + (open ? '  정답 ' + Math.min(pr.c, pass) + '/' + pass + '  연속 ' + Math.min(pr.best, combo) + '/' + combo : '');
     b.disabled = !open;
     if (open && !done) b.className = 'main';
     b.onclick = () => { if (matchMedia('(pointer:coarse)').matches) fullscreen(); start(n, real); };
@@ -320,8 +327,9 @@ function showChal(real) {
 }
 function chalProgress() {                            // 정답을 맞힐 때마다 호출
   const [u, key, name] = chalKeys(g.real), n = g.chal, pr = cfg[key][n] || (cfg[key][n] = {c: 0, best: 0});
+  const [pass, combo] = chalGoal(g.real, n);
   pr.c++; pr.best = Math.max(pr.best, g.streak);
-  if ((pr.c >= CHAL_PASS || g.streak >= CHAL_COMBO) && cfg[u] === n) {
+  if ((pr.c >= pass || g.streak >= combo) && cfg[u] === n) {
     if (n < CHAL_MAX) { cfg[u] = n + 1; banner('N' + (n + 1) + ' 열림!', 'N' + n + ' ' + name + ' 성공', '#ffd740'); }
     else banner('전체 클리어!', 'N10 ' + name + ' 성공', '#ffd740');
     sfx('nup');
@@ -335,7 +343,7 @@ function lockPad(on) {                               // 실전 모드: 중단 �
   for (const x of $('pad').querySelectorAll('button, input')) x.disabled = on && x.id !== 'o-quit';
   $('pad').classList.toggle('locked', on);
 }
-function start(chal, real) { initAudio(); restoreCfg(); if (real) realCfg(); reset(chal, real); lockPad(g.real); cfg.hist = false; mode = 'play'; showPanel(null); document.activeElement.blur(); padLabels(); $('pad').hidden = false; }
+function start(chal, real) { initAudio(); restoreCfg(); if (real) realCfg(chal); reset(chal, real); lockPad(g.real); cfg.hist = false; mode = 'play'; showPanel(null); document.activeElement.blur(); padLabels(); $('pad').hidden = false; }
 function toMenu() {
   if (mode !== 'over' || performance.now() - g.overAt < 800) return;   // 실수로 바로 넘어가지 않게
   restoreCfg(); mode = 'title'; g = null; showPanel('main');
@@ -881,8 +889,8 @@ function draw() {
 
   // 도전 진행 표시
   if (g.chal) {
-    const [, key, name] = chalKeys(g.real), pr = cfg[key][g.chal] || {c: 0, best: 0};
-    text(name + ' N' + g.chal + '   정답 ' + pr.c + '/' + CHAL_PASS + '   연속 ' + g.streak + '/' + CHAL_COMBO, W / 2, H - 34, 16, '#ffd740');
+    const [, key, name] = chalKeys(g.real), pr = cfg[key][g.chal] || {c: 0, best: 0}, [pass, combo] = chalGoal(g.real, g.chal);
+    text(name + ' N' + g.chal + '   정답 ' + pr.c + '/' + pass + '   연속 ' + g.streak + '/' + combo, W / 2, H - 34, 16, '#ffd740');
   }
 
   // HUD
@@ -909,7 +917,7 @@ function frame(now) {
   if (mode === 'over') overlay('GAME OVER', [
     `점수 ${g.score}   처치 ${g.kills}`,
     `최고 N ${g.maxN}   정답 ${g.correct}   오답 ${g.total - g.correct}`,
-    ...(g.chal ? [`${chalKeys(g.real)[2]} N${g.chal}: 누적 정답 ${(cfg[chalKeys(g.real)[1]][g.chal] || {c: 0}).c}/${CHAL_PASS}`] : [])]);
+    ...(g.chal ? [`${chalKeys(g.real)[2]} N${g.chal}: 누적 정답 ${(cfg[chalKeys(g.real)[1]][g.chal] || {c: 0}).c}/${chalGoal(g.real, g.chal)[0]}`] : [])]);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
