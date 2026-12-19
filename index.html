@@ -247,6 +247,7 @@ function sfx(name) {
 
 // ---------- 보스 ----------
 const BOSS_TIME = 30, BOSS_Y = 170;
+const BOSS_CHARGE = 220;                       // 돌진 속도: 일반 적 평균 속도(110)의 2배, px/s (속도 설정 비례)
 function banner(big, sub, color) { g.banner = {big, sub, color, life: 2}; }
 function spawnBoss() {
   // 체력: 30초 동안 모두 맞혀도 약 25%가 되도록 병력·발사 속도에 비례 (정답 1번 = 25%)
@@ -269,18 +270,26 @@ function hitBoss(dmg) {
 function updateBoss(dt, run) {
   const b = g.boss;
   if (!b) return;
-  b.x += b.vx * dt; b.flash -= dt;
-  if (b.x < 80 || b.x > W - 80) { b.vx = -b.vx; b.x = clamp(b.x, 80, W - 80); }
+  b.flash -= dt;
+  if (!b.charge) {
+    b.x += b.vx * dt;
+    if (b.x < 80 || b.x > W - 80) { b.vx = -b.vx; b.x = clamp(b.x, 80, W - 80); }
+  }
   for (const q of g.bullets)
     if (g.boss && !q.hit && Math.hypot(q.x - b.x, q.y - b.y) < 70) { q.hit = true; burst(q.x, q.y, 2, '#ffeb3b', 160); hitBoss(q.dmg); }
   g.bullets = g.bullets.filter(q => !q.hit);
   if (!g.boss) return;
-  b.time -= dt * run;
-  if (b.time <= 0) {                                 // 시간 초과: 돌진
+  b.time = Math.max(0, b.time - dt * run);
+  if (b.time > 0) return;
+  if (!b.charge) { b.charge = true; banner('돌진!', '보스가 달려옵니다', '#ff5252'); sfx('boss'); }
+  const p = g.player, dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy) || 1;   // 시간 초과: 병력을 향해 돌진
+  const move = Math.min(BOSS_CHARGE * run * dt, d);
+  b.x += dx / d * move; b.y += dy / d * move;
+  if (p.slots.some((s, i) => Math.hypot(b.x - p.x - s.x, b.y - p.y - s.y) < 70 + (i ? R_MATE : R_LEAD))) {
     g.boss = null;
-    g.player.hp -= 60; g.shake = 0.6;
-    burst(g.player.x, g.player.y, 60, '#ff5252', 420);
-    banner('돌진!', '보스를 놓쳤습니다 -60점', '#ff5252');
+    p.hp -= 60; g.shake = 0.6;
+    float('보스 충돌 -60점', '#ff5252');
+    burst(p.x, p.y, 60, '#ff5252', 420);
     sfx('hurt');
   }
 }
@@ -869,7 +878,7 @@ function draw() {
     text(Math.ceil(b.hp), b.x, b.y + 30, 26, '#ffd740');
     ctx.fillStyle = '#300'; ctx.fillRect(b.x - 70, b.y + 80, 140, 10);
     ctx.fillStyle = '#ff5252'; ctx.fillRect(b.x - 70, b.y + 80, 140 * b.hp / b.max, 10);
-    text(Math.ceil(b.time) + '초', b.x, b.y - 80, 18, '#ff8a80');
+    text(b.charge ? '돌진!' : Math.ceil(b.time) + '초', b.x, b.y - 80, 18, '#ff8a80');
   }
 
   // 게이트
