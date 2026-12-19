@@ -345,7 +345,7 @@ function showChal(real) {
   }
 }
 // 실전 난이도 설정 화면: [속도%, 적 수 배율, 통과 누적 정답, 통과 연속 정답]을 단계별로 편집
-const RT_FIELDS = [['속도%', 50, 300, 10], ['적 수', 0.3, 5, 0.1], ['정답', 1, 500, 1], ['연속', 1, 200, 1]];
+const RT_FIELDS = [['속도%', 50, 500, 10], ['적 수', 0.3, 5, 0.1], ['정답', 1, 500, 1], ['연속', 1, 200, 1]];
 function showRtune() {
   showPanel('rtune');
   const t = $('t-rows'); t.textContent = '';
@@ -442,7 +442,7 @@ function padLabels() {
   $('o-mob').textContent = cfg.mob === 'hp' ? '적:체력' : '적:다수';
 }
 const PAD = {
-  'o-speed': d => cfg.speed = clamp(cfg.speed + d * 10, 50, 200),
+  'o-speed': d => cfg.speed = clamp(cfg.speed + d * 10, 50, 500),
   'o-gap':   d => cfg.gap = clamp(cfg.gap + d * 10, 50, 200),
   'o-squad': d => g.player.squad = clamp(g.player.squad + d, 1, 10),      // 팀원 추가·삭제 (정답/오답 증감과 같은 범위)
   'o-cnt':   d => cfg.cnt = clamp(cfg.cnt + d * 0.5, 0.5, 5),
