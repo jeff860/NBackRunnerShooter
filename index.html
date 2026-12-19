@@ -324,6 +324,7 @@ async function showRank(mine) {
 // N 도전 모드: 단계별 진행 (정답 누적 100개 또는 50연속 정답이면 다음 N이 열림)
 const CHAL_PASS = 100, CHAL_COMBO = 50, CHAL_MAX = 10;
 const chalKeys = real => real ? ['realUnlocked', 'realProg', '실전'] : ['unlocked', 'prog', '도전'];
+const DEV_OPEN_REAL = true;                        // 개발 단계: 실전 전 단계 열기. 출시 때 false
 const realRow = n => cfg.realTune?.[n - 1] ?? REAL[n - 1];
 const chalGoal = (real, n) => real ? realRow(n).slice(2) : [CHAL_PASS, CHAL_COMBO];
 function showChal(real) {
@@ -335,7 +336,7 @@ function showChal(real) {
   $('c-note').textContent = real ? '집중 발사 · 적 다수 · 추적. 단계별 속도·적 수가 고정되며 오른쪽 버튼은 보이기만 하고 동작하지 않습니다.' : '';
   const box = $('c-list'); box.textContent = '';
   for (let n = 1; n <= CHAL_MAX; n++) {
-    const pr = cfg[key][n] || {c: 0, best: 0}, open = n <= cfg[u], done = n < cfg[u], [pass, combo] = chalGoal(real, n);
+    const pr = cfg[key][n] || {c: 0, best: 0}, open = (real && DEV_OPEN_REAL) || n <= cfg[u], done = n < cfg[u], [pass, combo] = chalGoal(real, n);
     const b = document.createElement('button');
     b.textContent = (open ? (done ? '✔ ' : '▶ ') : '🔒 ') + 'N' + n + (open ? '  정답 ' + Math.min(pr.c, pass) + '/' + pass + '  연속 ' + Math.min(pr.best, combo) + '/' + combo : '');
     b.disabled = !open;
