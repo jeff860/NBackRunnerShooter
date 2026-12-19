@@ -105,6 +105,7 @@
 <div id="pad" hidden>
   <button id="o-speed"></button>
   <button id="o-gap"></button>
+  <button id="o-squad"></button>
   <button id="o-n"></button>
   <button id="o-cnt"></button>
   <div id="o-shot">
@@ -433,6 +434,7 @@ function padLabels() {
   for (const x of document.getElementsByName('shot')) x.checked = x.value === cfg.shot;
   $('o-speed').textContent = '속도\n' + cfg.speed + '%';
   $('o-gap').textContent = '병력간격\n' + cfg.gap + '%';
+  $('o-squad').textContent = '병력\n' + g.player.squad + '명';
   $('o-n').textContent = 'N\n' + g.N;
   $('o-fever').textContent = g.feverOn ? '필살 ON' : '필살 OFF';
   $('o-fever').classList.toggle('on', !!g.feverOn);
@@ -442,6 +444,7 @@ function padLabels() {
 const PAD = {
   'o-speed': d => cfg.speed = clamp(cfg.speed + d * 10, 50, 200),
   'o-gap':   d => cfg.gap = clamp(cfg.gap + d * 10, 50, 200),
+  'o-squad': d => g.player.squad = clamp(g.player.squad + d, 1, 10),      // 팀원 추가·삭제 (정답/오답 증감과 같은 범위)
   'o-cnt':   d => cfg.cnt = clamp(cfg.cnt + d * 0.5, 0.5, 5),
   'o-n':     d => {
     if (g.chal) return;                            // 도전 중에는 N 고정
@@ -633,6 +636,7 @@ function resolveGate(gt) {
     padLabels();
   }
   if (!boss && g.total % 10 === 0) spawnBoss();
+  padLabels();                                      // 병력 수 표시 갱신
   if (g.player.hp <= 0) mode = 'over';
 }
 
