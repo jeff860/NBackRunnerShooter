@@ -247,7 +247,7 @@ function sfx(name) {
 
 // ---------- 보스 ----------
 const BOSS_TIME = 30, BOSS_Y = 170;
-const BOSS_CHARGE = 220;                       // 돌진 속도: 일반 적 평균 속도(110)의 2배, px/s (속도 설정 비례)
+const BOSS_CHARGE = 165;                       // 돌진 속도: 일반 적 평균 속도(110)보다 50% 빠름, px/s (속도 설정 비례)
 function banner(big, sub, color) { g.banner = {big, sub, color, life: 2}; }
 function spawnBoss() {
   // 체력: 30초 동안 모두 맞혀도 약 25%가 되도록 병력·발사 속도에 비례 (정답 1번 = 25%)
