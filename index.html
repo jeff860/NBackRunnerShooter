@@ -160,7 +160,7 @@ function reset(chal, real) {
   g = {
     chal: chal || 0, real: !!real,
     t: 0, score: 0, kills: 0,
-    player: {x: W/2, tx: W/2, y: PY, up: 0, tup: 0, hp: 100, squad: 1},
+    player: {x: W/2, tx: W/2, y: PY, up: 0, tup: 0, hp: 100, squad: 1, slots: [{x: 0, y: 0}]},
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
     fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: n0, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: n0, win: [],             // 자극 기록, 현재 N, 최근 판정
@@ -638,8 +638,7 @@ function resolveGate(gt) {
 
 function showN(label, color) { banner('N = ' + g.N, 'N-Back ' + label, color); if (label === '상승!') sfx('nup'); }   // N 변경 알림
 // 통과 기준 병사(가운데)의 번호와 x 위치
-function leader() { return Math.floor((g.player.squad - 1) / 2); }
-function leaderX() { return g.player.x + (leader() - (g.player.squad - 1) / 2) * spacing(); }
+function leaderX() { return g.player.x; }          // 기준 병사는 대형의 정중앙
 // 정답/오답 큰 효과 (오답은 눈이 아프지 않게 화면 흔들림 없음)
 function resultFx(ok) {
   g.fx = {ok, life: 1.2};
@@ -654,7 +653,23 @@ function resultFx(ok) {
     burst(p.x, p.y, 40, '#607d8b', 280);
   }
 }
-function spacing() { return Math.min(30, 270 / g.player.squad) * cfg.gap / 100; }
+const R_LEAD = 21, R_MATE = 10.5;                  // 기준 병사 / 팀원 반지름 (팀원은 50%)
+function slotTarget(i, n) {                         // i번째 병사의 목표 위치(기준 병사 기준). 0번이 기준 병사
+  if (i === 0) return [0, 0];
+  const m = n - 1, j = i - 1, k = cfg.gap / 100;     // 팀원 수, 팀원 번호
+  const ring = j < 6 ? 0 : 1, cnt = ring ? m - 6 : Math.min(m, 6), idx = ring ? j - 6 : j;
+  const step = 360 / cnt, a0 = -90 + (ring && cnt % 2 === 0 ? step / 2 : 0);     // 좌우 대칭이 되게 배치
+  const a = (a0 + idx * step) * Math.PI / 180, rad = (ring ? 58 : 36) * k;
+  return [Math.cos(a) * rad, Math.sin(a) * rad];
+}
+function updateSlots(dt) {                          // 병력이 바뀌면 모두 새 자리로 부드럽게 이동
+  const p = g.player, sl = p.slots;
+  while (sl.length < p.squad) sl.push({x: 0, y: 0});   // 새 팀원은 중앙에서 나와 자리로
+  sl.length = p.squad;
+  const f = Math.min(1, dt * 10);
+  sl.forEach((s, i) => { const [tx, ty] = slotTarget(i, p.squad); s.x += (tx - s.x) * f; s.y += (ty - s.y) * f; });
+}
+const soldierPos = i => ({x: g.player.x + g.player.slots[i].x, y: g.player.y + g.player.slots[i].y});
 function burst(x, y, n, color, sp) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * 7, v = sp * (0.3 + Math.random() * 0.7);
@@ -679,6 +694,7 @@ function update(dt) {
   p.tup = clamp(p.tup, 0, PY - 40);                   // 화면 맨 위까지
   p.up += (p.tup - p.up) * Math.min(1, dt * 28);
   p.y = PY - p.up;
+  updateSlots(dt);
 
   // 자동 사격
   g.fireT -= dt;
@@ -696,7 +712,7 @@ function update(dt) {
     if (!g.lock && cfg.shot === 'focus') tgt = {x: p.x, y: p.y - 600};   // 분대 정면의 한 점으로 모음
     g.shots++;
     for (let i = 0; i < p.squad; i++) {
-      const x = p.x + (i - (p.squad - 1) / 2) * spacing(), y = p.y - 40;
+      const sp = soldierPos(i), x = sp.x, y = sp.y - (i ? 16 : 24);
       let dx = 0, dy = -1;                            // front: 자기 앞으로만
       if (tgt) { const l = Math.hypot(tgt.x - x, tgt.y - y) || 1; dx = (tgt.x - x) / l; dy = (tgt.y - y) / l; }
       if (!g.lock && cfg.shot === 'fan') {                       // 총알 수는 그대로, 7방향을 돌아가며 발사
@@ -753,7 +769,7 @@ function update(dt) {
     for (const b of g.bullets)
       if (!b.hit && e.hp > 0 && Math.abs(b.x - e.x) < 32 && Math.abs(b.y - e.y) < 32) { b.hit = true; e.hp -= b.dmg; e.flash = 0.06; burst(b.x, b.y, 2, '#ffeb3b', 160); }
     e.flash -= dt;
-    if (!e.bonus && Math.abs(e.y - p.y + 20) < 30 && e.hp > 0 && Math.abs(e.x - p.x) < 40 + (p.squad - 1) * spacing() / 2) { p.hp -= e.hp; sfx('hurt'); float('-' + e.hp + '점', '#ff5252'); e.hp = 0; e.escaped = true; if (e.max >= 10) g.shake = 0.4; burst(e.x, e.y, 30, '#ff5252', 300); }
+    if (!e.bonus && e.hp > 0 && p.slots.some((s, i) => Math.hypot(e.x - p.x - s.x, e.y - p.y - s.y) < e.r + (i ? R_MATE : R_LEAD) + 10)) { p.hp -= e.hp; sfx('hurt'); float('-' + e.hp + '점', '#ff5252'); e.hp = 0; e.escaped = true; if (e.max >= 10) g.shake = 0.4; burst(e.x, e.y, 30, '#ff5252', 300); }
     else if (e.y > H + 40) e.hp = 0, e.escaped = true;
   }
   g.bullets = g.bullets.filter(b => !b.hit);
@@ -894,16 +910,15 @@ function draw() {
 
   // 플레이어 분대
   const p = g.player;
-  const lead = leader();
   const soldier = i => {
-    const x = p.x + (i - (p.squad - 1) / 2) * spacing(), y = p.y + (i % 2) * 14;
-    ctx.fillStyle = i === lead ? '#ffd740' : '#4fc3f7';
-    ctx.beginPath(); ctx.arc(x, y, 21, 0, 7); ctx.fill();
-    ctx.strokeStyle = i === lead ? '#fff' : '#e1f5fe'; ctx.lineWidth = 3; ctx.stroke();
-    if (i === lead) text(Math.max(0, p.hp), x, y + 5, 15, '#06233a');
+    const {x, y} = soldierPos(i), lead = i === 0;
+    ctx.fillStyle = lead ? '#ffd740' : '#4fc3f7';
+    ctx.beginPath(); ctx.arc(x, y, lead ? R_LEAD : R_MATE, 0, 7); ctx.fill();
+    ctx.strokeStyle = lead ? '#fff' : '#e1f5fe'; ctx.lineWidth = lead ? 3 : 2; ctx.stroke();
+    if (lead) text(Math.max(0, p.hp), x, y + 5, 15, '#06233a');
   };
-  for (let i = 0; i < p.squad; i++) if (i !== lead) soldier(i);
-  soldier(lead);                                    // 기준 병사는 맨 위에 그림
+  for (let i = 1; i < p.squad; i++) soldier(i);
+  soldier(0);                                       // 기준 병사는 맨 위에 그림
 
   // 파티클
   for (const q of g.parts) {
