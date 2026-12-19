@@ -33,8 +33,9 @@
   #pad #o-shot{display:flex;flex-direction:column;gap:2px;background:rgba(11,15,26,.55);border:1px solid #6b7aa8;border-radius:12px;padding:5px 3px}
   #o-shot label{display:flex;align-items:center;gap:3px;color:#fff;font:bold 11px sans-serif;padding:4px 0;cursor:pointer;user-select:none;white-space:nowrap}
   #o-shot input{margin:0;width:13px;height:13px}
-  #pad button#o-hist,#pad button#o-mob,#pad button#o-move,#pad button#o-def,#pad button#o-snd,#pad button#o-auto{width:auto;height:32px;cursor:pointer}
-  #pad.locked button:not(#o-quit),#pad.locked #o-shot{opacity:.5;cursor:default}
+  #pad button#o-fever,#pad button#o-hist,#pad button#o-mob,#pad button#o-move,#pad button#o-def,#pad button#o-snd,#pad button#o-auto{width:auto;height:32px;cursor:pointer}
+  #pad button.on{background:#ff9100;color:#000;border-color:#ffd180}
+  #pad.locked button:not(#o-quit):not(#o-fever),#pad.locked #o-shot{opacity:.5;cursor:default}
   #pad button#o-quit{position:fixed;left:6px;top:100px;width:auto;height:34px;padding:0 10px;cursor:pointer}
 </style>
 </head>
@@ -50,9 +51,9 @@
     이동: 마우스·터치 드래그 또는 방향키 (WASD)<br>
     적 터치(클릭): 그 적에게 집중 사격<br>
     게이트 판정은 금색 병사 위치 기준<br>
-    3연속 정답: 필살 7초 (오답 전까지 콤보 유지) / 10문제마다 보스<br>
+    3연속부터 정답마다 필살 7초 저장 (필살 버튼 ON/OFF, 오답 전까지 콤보 유지) / 10문제마다 보스<br>
     오답이면 특수 적 S 출현: 잡으면 기록 5초 표시<br>
-    점수 30 이하면 보너스 B: 잡으면 필살 10초</p>
+    점수 30 이하면 보너스 B: 잡으면 필살 10초 저장</p>
     <p id="who"></p>
     <button class="main" id="b-start">시작</button>
     <button id="b-chal">N 도전 모드</button>
@@ -112,6 +113,7 @@
     <label><input type="radio" name="shot" value="focus">집중</label>
     <label><input type="radio" name="shot" value="fan">부채꼴</label>
   </div>
+  <button id="o-fever"></button>
   <button id="o-hist"></button>
   <button id="o-mob"></button>
   <button id="o-move"></button>
@@ -149,6 +151,9 @@ const SYMS = [
 ];
 
 let mode = 'title', g;
+const RAMP_START = 0.5, RAMP_JUDGES = 40;       // 도전·실전: 적 출현량 시작 비율, 100%가 되는 판정 수
+const FEVER_CAP = 60;                          // 필살 저장 한도 (게임 시간 초)
+const feverActive = () => g.feverOn && g.fever > 0;
 
 function reset(chal, real) {
   const n0 = chal || cfg.n;
@@ -159,7 +164,7 @@ function reset(chal, real) {
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
     fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: n0, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: n0, win: [],             // 자극 기록, 현재 N, 최근 판정
-    correct: 0, total: 0, streak: 0, combo: 0, fx: null, fever: 0, feverMax: 7, bonusUsed: false, boss: null, maxN: 1,
+    correct: 0, total: 0, streak: 0, combo: 0, fx: null, fever: 0, feverOn: false, bonusUsed: false, boss: null, maxN: 1,
   };
   g.maxN = n0;
 }
@@ -383,7 +388,7 @@ function fullscreen() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
 }
 function lockPad(on) {                               // 실전 모드: 중단 외의 overlay 버튼은 보이기만 함
-  for (const x of $('pad').querySelectorAll('button, input')) x.disabled = on && x.id !== 'o-quit';
+  for (const x of $('pad').querySelectorAll('button, input')) x.disabled = on && x.id !== 'o-quit' && x.id !== 'o-fever';
   $('pad').classList.toggle('locked', on);
 }
 function start(chal, real) { initAudio(); restoreCfg(); if (real) realCfg(chal); reset(chal, real); lockPad(g.real); cfg.hist = false; mode = 'play'; showPanel(null); document.activeElement.blur(); padLabels(); $('pad').hidden = false; }
@@ -429,6 +434,8 @@ function padLabels() {
   $('o-speed').textContent = '속도\n' + cfg.speed + '%';
   $('o-gap').textContent = '병력간격\n' + cfg.gap + '%';
   $('o-n').textContent = 'N\n' + g.N;
+  $('o-fever').textContent = g.feverOn ? '필살 ON' : '필살 OFF';
+  $('o-fever').classList.toggle('on', !!g.feverOn);
   $('o-hist').textContent = cfg.hist ? '기록 ON' : '기록 OFF';
   $('o-mob').textContent = cfg.mob === 'hp' ? '적:체력' : '적:다수';
 }
@@ -490,7 +497,13 @@ $('o-def').onclick = () => {
   padLabels(); saveCfg();
 };
 
-for (const id of ['o-hist', 'o-mob', 'o-move']) $(id).onmousedown = e => e.preventDefault();
+for (const id of ['o-fever', 'o-hist', 'o-mob', 'o-move']) $(id).onmousedown = e => e.preventDefault();
+function toggleFever() {                              // 모아 둔 필살 시간을 켜고 끔 (실전 모드에서도 동작)
+  if (mode !== 'play') return;
+  if (!g.feverOn && g.fever <= 0) { float('저장된 필살 시간이 없습니다', '#ff9100'); return; }
+  g.feverOn = !g.feverOn; padLabels();
+}
+$('o-fever').onclick = toggleFever;
 $('o-hist').onclick = () => { cfg.hist = !cfg.hist; g.histT = 5; padLabels(); };
 $('o-mob').onclick = () => { cfg.mob = cfg.mob === 'hp' ? 'count' : 'hp'; g.nextHp = 0; padLabels(); saveCfg(); };
 $('o-move').onclick = () => { cfg.move = cfg.move === 'side' ? 'chase' : 'side'; padLabels(); saveCfg(); };
@@ -517,7 +530,7 @@ $('o-quit').onclick = () => {
 
 // ---------- 입력 ----------
 const keys = {};
-addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') toMenu(); });
+addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') toMenu(); if (e.key.toLowerCase() === 'f' && !e.repeat) toggleFever(); });
 addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
 function px(e) { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; }
 // 터치 기기는 탭할 때 전체 화면 (아이폰은 미지원이라 무시됨)
@@ -551,7 +564,7 @@ cv.addEventListener('pointermove', e => { if (mode === 'play' && (e.pointerType 
 for (const type of ['pointerup', 'pointercancel'])
   cv.addEventListener(type, e => { if (e.pointerId === moveId) moveId = null; });
 // 두 번째 손가락은 click 이벤트가 생기지 않으므로 overlay 토글·라디오는 직접 눌러 줌
-for (const el of document.querySelectorAll('#o-shot label, #o-hist, #o-mob, #o-move, #o-def, #o-snd, #o-auto, #o-quit'))
+for (const el of document.querySelectorAll('#o-shot label, #o-fever, #o-hist, #o-mob, #o-move, #o-def, #o-snd, #o-auto, #o-quit'))
   el.addEventListener('pointerup', e => { if (e.pointerType === 'touch' && !e.isPrimary) el.click(); });
 
 // ---------- 스폰 ----------
@@ -592,7 +605,7 @@ function resolveGate(gt) {
     float('+20점 병력 추가', '#69f0ae');
     sfx('ok');
     resultFx(true);
-    if (++g.combo >= 3) { if (g.fever < 7) { g.fever = g.feverMax = 7; } banner(g.combo + ' COMBO!', '필살 모드 7초', '#ff9100'); sfx('combo'); }
+    if (++g.combo >= 3) { g.fever = Math.min(FEVER_CAP, g.fever + 7); banner(g.combo + ' COMBO!', '필살 +7초 저장 (필살 버튼으로 사용)', '#ff9100'); sfx('combo'); }
     if (boss) {                                       // 필살탄: 보스 체력 25%
       for (let i = 0; i < 20; i++) burst(g.player.x + (boss.x - g.player.x) * i / 20, g.player.y + (boss.y - g.player.y) * i / 20, 6, '#69f0ae', 200);
       sfx('boom');
@@ -670,7 +683,7 @@ function update(dt) {
   // 자동 사격
   g.fireT -= dt;
   if (g.fireT <= 0) {
-    g.fireT = 0.08 * 100 / cfg.fire / (g.fever > 0 ? 2 : 1);
+    g.fireT = 0.08 * 100 / cfg.fire / (feverActive() ? 2 : 1);
     sfx('shot');
     let tgt = null, best = 1e9;                       // aim: 가장 가까운 적 자동 조준
     if (g.lock && g.lock !== g.boss && !g.enemies.includes(g.lock)) g.lock = null;
@@ -690,7 +703,7 @@ function update(dt) {
         const a = ((g.shots + i) % 7 - 3) * 0.2;
         dx = Math.sin(a); dy = -Math.cos(a);
       }
-      g.bullets.push({x, y, vx: dx * 800, vy: dy * 800, dmg: g.fever > 0 ? 2 : 1});
+      g.bullets.push({x, y, vx: dx * 800, vy: dy * 800, dmg: feverActive() ? 2 : 1});
     }
   }
   g.bullets.forEach(b => { b.x += b.vx * dt; b.y += b.vy * dt; });
@@ -698,7 +711,8 @@ function update(dt) {
 
   // 스폰
   // 적 총량 = 발사되는 총알 수의 85% (다음 문제까지 다 못 잡을 만큼 몰리지 않게)
-  g.budget = Math.min(g.budget + (g.boss ? 0.4 : cfg.mob === 'count' ? 0.6 : 0.85) * p.squad / 0.08 * cfg.fire / 100 * cfg.cnt * dt, 200);
+  const ramp = g.chal ? RAMP_START + (1 - RAMP_START) * Math.min(1, g.total / RAMP_JUDGES) : 1;   // 단계 안에서 점진 증가
+  g.budget = Math.min(g.budget + (g.boss ? 0.4 : cfg.mob === 'count' ? 0.6 : 0.85) * p.squad / 0.08 * cfg.fire / 100 * cfg.cnt * ramp * dt, 200);
   if (!g.nextHp) g.nextHp = rollHp();
   if (g.budget >= g.nextHp) { g.budget -= g.nextHp; spawnEnemy(g.nextHp); g.nextHp = rollHp(); }
   g.gateT -= dt * run;
@@ -711,7 +725,10 @@ function update(dt) {
     else { spawnGate(); g.gateT = 7; }
   }  // 게이트는 한 번에 하나만 화면에 존재
 
-  g.fever = Math.max(0, g.fever - dt * run);   // 게이트 간격과 같은 시간 기준
+  if (g.feverOn) {                             // 켜져 있는 동안만 저장 시간이 줄어듦 (게이트 간격과 같은 시간 기준)
+    g.fever = Math.max(0, g.fever - dt * run);
+    if (g.fever <= 0) { g.feverOn = false; padLabels(); }
+  }
   updateBoss(dt, run);
 
   // 위기 구제: 점수 30 이하가 되면 보너스 적 B (체력 30, 부딪혀도 감점 없음)
@@ -740,7 +757,7 @@ function update(dt) {
     else if (e.y > H + 40) e.hp = 0, e.escaped = true;
   }
   g.bullets = g.bullets.filter(b => !b.hit);
-  for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; sfx('boom'); if (e.bonus) { g.fever = g.feverMax = 10; banner('필살 10초!', '보너스 처치', '#69f0ae'); sfx('combo'); } if (e.special) { cfg.hist = true; g.histT = 5; padLabels(); float('S 처치! 기록 5초', '#ffd740'); } burst(e.x, e.y, 36, '#ff9100', 380); burst(e.x, e.y, 14, '#fff', 450); g.parts.push({ring: true, x: e.x, y: e.y, r: 20, life: 0.3}); }
+  for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; sfx('boom'); if (e.bonus) { g.fever = Math.min(FEVER_CAP, g.fever + 10); banner('필살 +10초 저장', '보너스 처치', '#69f0ae'); sfx('combo'); } if (e.special) { cfg.hist = true; g.histT = 5; padLabels(); float('S 처치! 기록 5초', '#ffd740'); } burst(e.x, e.y, 36, '#ff9100', 380); burst(e.x, e.y, 14, '#fff', 450); g.parts.push({ring: true, x: e.x, y: e.y, r: 20, life: 0.3}); }
   g.enemies = g.enemies.filter(e => e.hp > 0);
   if (p.hp <= 0) mode = 'over';
 
@@ -915,9 +932,9 @@ function draw() {
   // 필살 모드 남은 시간 (실제 초)
   if (g.fever > 0) {
     const y = p.y - 100, x = clamp(p.x, 90, W - 150);   // 오른쪽 버튼에 가리지 않게
-    text('필살 ' + (g.fever / (cfg.speed / 100)).toFixed(1) + '초', x, y, 24, g.fever < 2 ? '#ff5252' : '#ff9100');
+    text((g.feverOn ? '필살 ON ' : '필살 저장 ') + (g.fever / (cfg.speed / 100)).toFixed(1) + '초', x, y, 24, g.feverOn ? (g.fever < 2 ? '#ff5252' : '#ff9100') : '#ffcc80');
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(x - 60, y + 8, 120, 8);
-    ctx.fillStyle = '#ff9100'; ctx.fillRect(x - 60, y + 8, 120 * g.fever / g.feverMax, 8);
+    ctx.fillStyle = '#ff9100'; ctx.fillRect(x - 60, y + 8, 120 * Math.min(1, g.fever / 30), 8);
   }
 
   // 떠오르는 텍스트
