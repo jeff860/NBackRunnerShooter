@@ -35,6 +35,9 @@
   #o-shot input{margin:0;width:13px;height:13px}
   #pad button#o-fever,#pad button#o-hist,#pad button#o-mob,#pad button#o-move,#pad button#o-def,#pad button#o-snd,#pad button#o-auto{width:auto;height:32px;cursor:pointer}
   #pad button.on{background:#ff9100;color:#000;border-color:#ffd180}
+  #pad button[data-key]::after{content:attr(data-key);display:block;font-size:10px;font-weight:normal;color:#ffd180}
+  #pad button.on[data-key]::after{color:#000}
+  #pad button#o-fever[data-key]::after,#pad button#o-hist[data-key]::after,#pad button#o-mob[data-key]::after,#pad button#o-move[data-key]::after,#pad button#o-def[data-key]::after,#pad button#o-snd[data-key]::after,#pad button#o-auto[data-key]::after,#pad button#o-quit[data-key]::after{display:inline;margin-left:4px}
   #pad.locked button:not(#o-quit):not(#o-fever),#pad.locked #o-shot{opacity:.5;cursor:default}
   #pad button#o-quit{position:fixed;left:6px;top:100px;width:auto;height:34px;padding:0 10px;cursor:pointer}
 </style>
@@ -561,6 +564,13 @@ function padKey(e) {
 const KEY_TITLE = { 'o-speed': '1/2', 'o-gap': '3/4', 'o-squad': '5/6', 'o-cnt': '7/8', 'o-n': '9/0', 'o-fever': 'F', 'o-hist': 'H',
                     'o-mob': 'E', 'o-move': 'M', 'o-auto': 'U', 'o-snd': 'K', 'o-def': 'B', 'o-quit': 'Esc 두 번', 'o-shot': 'J' };
 for (const id in KEY_TITLE) $(id).title = '키: ' + KEY_TITLE[id];
+if (isPC) {                                            // 키보드가 있는 환경: 버튼에 키 표시
+  for (const id in KEY_TITLE) if (id !== 'o-shot') $(id).dataset.key = id === 'o-quit' ? 'Esc' : KEY_TITLE[id];
+  for (const [code, [id, d]] of Object.entries(KEY_STEP)) {
+    const row = $(id).parentNode;
+    (d < 0 ? row.firstChild : row.lastChild).dataset.key = code.slice(5);
+  }
+}
 const keys = {};
 addEventListener('keydown', e => { padKey(e); keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') toMenu(); if (e.key.toLowerCase() === 'f' && !e.repeat) toggleFever(); });
 addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
