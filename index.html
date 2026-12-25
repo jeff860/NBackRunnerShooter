@@ -894,6 +894,49 @@ function text(t, x, y, size, color, align = 'center') {
   ctx.font = `bold ${size}px sans-serif`; ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(t, x, y);
 }
 
+// 병력 모양에 맞춘 적·총알 (몸통만 바꾸고 체력 막대·숫자는 그대로)
+function enemyBody(e, fill, stroke, lw) {
+  const x = e.x, y = e.y, R = e.r || 30, skin = cfg.skin || 'circle';
+  const disc = (cx, cy, cr, f) => { ctx.beginPath(); ctx.arc(cx, cy, cr, 0, 7); ctx.fillStyle = f; ctx.fill(); };
+  ctx.lineWidth = lw; ctx.strokeStyle = stroke; ctx.fillStyle = fill;
+  if (skin === 'cat') {                                // 쥐: 둥근 귀
+    for (const sx of [-1, 1]) { disc(x + sx * R * .75, y - R * .7, R * .4, fill); ctx.beginPath(); ctx.arc(x + sx * R * .75, y - R * .7, R * .4, 0, 7); ctx.stroke(); disc(x + sx * R * .75, y - R * .7, R * .22, '#f8bbd0'); }
+  } else if (skin === 'robot') {                       // 버그: 사방으로 뻗은 가시
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const a = i / 10 * 6.2832, rr = i % 2 ? R : R * 1.28; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (skin === 'slime') {                       // 악마: 뿔
+    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x + sx * R * .35, y - R * .85); ctx.lineTo(x + sx * R * .95, y - R * 1.4); ctx.lineTo(x + sx * R * .9, y - R * .45); ctx.closePath(); ctx.fillStyle = stroke; ctx.fill(); }
+  } else if (skin === 'soldier') {                     // 외계인: 더듬이
+    ctx.beginPath(); ctx.moveTo(x - R * .4, y - R * .85); ctx.lineTo(x - R * .6, y - R * 1.35); ctx.moveTo(x + R * .4, y - R * .85); ctx.lineTo(x + R * .6, y - R * 1.35); ctx.stroke();
+    disc(x - R * .6, y - R * 1.35, 4, stroke); disc(x + R * .6, y - R * 1.35, 4, stroke);
+  }
+  ctx.fillStyle = fill; ctx.lineWidth = lw; ctx.strokeStyle = stroke;
+  if (skin === 'robot') { ctx.beginPath(); ctx.arc(x, y, R * .85, 0, 7); ctx.fill(); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); ctx.stroke(); }
+  if (skin !== 'circle') {                             // 눈 (숫자 위쪽)
+    const ey = y - R * .45, ex = R * .35, er = R * .17;
+    if (skin === 'soldier') { ctx.beginPath(); ctx.ellipse(x - ex, ey, er * 1.3, er * .8, .4, 0, 7); ctx.ellipse(x + ex, ey, er * 1.3, er * .8, -.4, 0, 7); ctx.fillStyle = '#111'; ctx.fill(); }
+    else { disc(x - ex, ey, er, '#fff'); disc(x + ex, ey, er, '#fff'); disc(x - ex, ey, er * .5, '#111'); disc(x + ex, ey, er * .5, '#111'); }
+    if (skin === 'slime') { ctx.beginPath(); ctx.moveTo(x - ex - er, ey - er * 1.6); ctx.lineTo(x - ex + er, ey - er * .9); ctx.moveTo(x + ex + er, ey - er * 1.6); ctx.lineTo(x + ex - er, ey - er * .9); ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke(); }
+  }
+}
+function bulletShape(d) {                              // 위쪽을 향하는 총알 (필살 중 d=2는 크고 주황)
+  const skin = cfg.skin || 'circle', hot = d > 1;
+  if (skin === 'soldier') {                            // 레이저
+    ctx.fillStyle = hot ? '#ff9100' : '#00e5ff'; ctx.fillRect(-2.5 * d, -13, 5 * d, 26);
+    ctx.fillStyle = '#fff'; ctx.fillRect(-1, -13, 2, 26);
+  } else if (skin === 'cat') {                         // 생선
+    ctx.fillStyle = hot ? '#ff9100' : '#90caf9'; ctx.beginPath(); ctx.ellipse(0, 0, 5 * d, 10, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, 8); ctx.lineTo(-6 * d, 16); ctx.lineTo(6 * d, 16); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(-1.5 * d, -5, 1.4, 0, 7); ctx.fill();
+  } else if (skin === 'robot') {                       // 플라즈마
+    ctx.strokeStyle = hot ? '#ff9100' : '#4dd0e1'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 6 * d, 0, 7); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 3 * d, 0, 7); ctx.fill();
+  } else if (skin === 'slime') {                       // 물방울
+    ctx.fillStyle = hot ? '#ff9100' : '#69d36e'; ctx.beginPath(); ctx.moveTo(0, -12); ctx.quadraticCurveTo(7 * d, 2, 0, 9); ctx.quadraticCurveTo(-7 * d, 2, 0, -12); ctx.fill();
+  } else { ctx.fillStyle = hot ? '#ff6d00' : '#ffeb3b'; ctx.fillRect(-3 * d, -10, 6 * d, 20); }
+}
 function draw() {
   ctx.save();
   if (g && mode === 'play' && g.shake > 0) ctx.translate((Math.random() - .5) * g.shake * 30, (Math.random() - .5) * g.shake * 30);
@@ -957,18 +1000,15 @@ function draw() {
 
   // 적
   for (const e of g.enemies) {
-    ctx.fillStyle = e.flash > 0 ? '#fff' : '#b02a38'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r || 30, 0, 7); ctx.fill();
-    ctx.strokeStyle = '#ff8a80'; ctx.lineWidth = 3; ctx.stroke();
+    enemyBody(e, e.flash > 0 ? '#fff' : '#b02a38', '#ff8a80', 3);
     ctx.fillStyle = '#300'; ctx.fillRect(e.x - 28, e.y - 44, 56, 6);
     ctx.fillStyle = '#ff5252'; ctx.fillRect(e.x - 28, e.y - 44, 56 * e.hp / e.max, 6);
     if (e.bonus) {                                      // 보너스 적: 초록 + B
-      ctx.fillStyle = '#2e7d32'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill();
-      ctx.strokeStyle = '#b9f6ca'; ctx.lineWidth = 5; ctx.stroke();
+      enemyBody(e, '#2e7d32', '#b9f6ca', 5);
       text('B', e.x, e.y + 4, 34, '#fff');
       text(e.hp, e.x, e.y + 24, 16, '#b9f6ca');
     } else if (e.special) {                             // 특수 적: 금색 테두리 + S
-      ctx.fillStyle = '#6a1b9a'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill();
-      ctx.strokeStyle = '#ffd740'; ctx.lineWidth = 5; ctx.stroke();
+      enemyBody(e, '#6a1b9a', '#ffd740', 5);
       text('S', e.x, e.y + 4, 34, '#ffd740');
       text(e.hp, e.x, e.y + 24, 16, '#fff');
     } else text(e.hp, e.x, e.y + 8, 24, e.flash > 0 ? '#b02a38' : '#fff');
@@ -976,9 +1016,8 @@ function draw() {
 
   // 총알
   for (const b of g.bullets) {
-    ctx.fillStyle = b.dmg > 1 ? '#ff6d00' : '#ffeb3b';
     ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(Math.atan2(b.vy, b.vx) + Math.PI / 2);
-    ctx.fillRect(-3 * b.dmg, -10, 6 * b.dmg, 20); ctx.restore();
+    bulletShape(b.dmg); ctx.restore();
   }
 
   // 플레이어 분대
