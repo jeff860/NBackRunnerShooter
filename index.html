@@ -717,6 +717,24 @@ function burst(x, y, n, color, sp) {
     g.parts.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.3 + Math.random() * 0.4, size: 2 + Math.random() * 4, color});
   }
 }
+function explode(e) {                                 // 적 처치: 섬광 + 이중 충격파 + 불꽃 + 파편, 큰 적일수록 크게
+  const k = clamp((e.r || 24) / 24, 0.8, 2.5);
+  g.parts.push({flash: true, x: e.x, y: e.y, r: 30 * k, life: 0.18, max: 0.18});
+  g.parts.push({ring: true, x: e.x, y: e.y, r: 12, life: 0.45, max: 0.45, color: '#ffeb3b', w: 6, sp: 340 * k});
+  g.parts.push({ring: true, x: e.x, y: e.y, r: 6, life: 0.6, max: 0.6, color: '#ff6d00', w: 3, sp: 220 * k});
+  burst(e.x, e.y, Math.round(50 * k), '#ff9100', 460 * k);
+  burst(e.x, e.y, Math.round(30 * k), '#ffeb3b', 560 * k);
+  burst(e.x, e.y, Math.round(18 * k), '#fff', 600 * k);
+  for (let i = 0; i < 10 * k; i++) {                   // 길게 뻗는 불꽃 줄기
+    const a = Math.random() * 7, v = (500 + Math.random() * 400) * k;
+    g.parts.push({x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.25 + Math.random() * 0.2, spark: true, color: '#fff3a0'});
+  }
+  for (let i = 0; i < 6 * k; i++) {                    // 무겁게 떨어지는 연기·파편
+    const a = Math.random() * 7, v = 120 + Math.random() * 160;
+    g.parts.push({x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.6 + Math.random() * 0.4, size: 5 + Math.random() * 6, color: '#8d6e63'});
+  }
+  g.shake = Math.max(g.shake, k > 1.4 ? 0.25 : 0.1);
+}
 function float(text, color) { g.floats.push({text, color, y: g.player.y - 60, life: 1.2}); }
 
 // ---------- 업데이트 ----------
@@ -814,7 +832,7 @@ function update(dt) {
     else if (e.y > H + 40) e.hp = 0, e.escaped = true;
   }
   g.bullets = g.bullets.filter(b => !b.hit);
-  for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; sfx('boom'); if (e.bonus) { g.fever = Math.min(FEVER_CAP, g.fever + 10); banner('필살 +10초 저장', '보너스 처치', '#69f0ae'); sfx('combo'); } if (e.special) { cfg.hist = true; g.histT = 5; padLabels(); float('S 처치! 기록 5초', '#ffd740'); } burst(e.x, e.y, 36, '#ff9100', 380); burst(e.x, e.y, 14, '#fff', 450); g.parts.push({ring: true, x: e.x, y: e.y, r: 20, life: 0.3}); }
+  for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; sfx('boom'); if (e.bonus) { g.fever = Math.min(FEVER_CAP, g.fever + 10); banner('필살 +10초 저장', '보너스 처치', '#69f0ae'); sfx('combo'); } if (e.special) { cfg.hist = true; g.histT = 5; padLabels(); float('S 처치! 기록 5초', '#ffd740'); } explode(e); }
   g.enemies = g.enemies.filter(e => e.hp > 0);
   if (p.hp <= 0) mode = 'over';
 
@@ -826,7 +844,7 @@ function update(dt) {
   g.gates = g.gates.filter(gt => gt.y < H + 60);
 
   g.shake = Math.max(0, g.shake - dt);
-  for (const q of g.parts) { q.life -= dt; if (q.ring) q.r += 260 * dt; else { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.96; q.vy *= 0.96; } }
+  for (const q of g.parts) { q.life -= dt; if (q.ring) q.r += (q.sp || 260) * dt; else if (q.flash) {} else { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.96; q.vy *= 0.96; } }
   g.parts = g.parts.filter(q => q.life > 0);
   g.floats.forEach(f => { f.life -= dt; f.y -= 40 * dt; });
   g.floats = g.floats.filter(f => f.life > 0);
@@ -964,7 +982,9 @@ function draw() {
   // 파티클
   for (const q of g.parts) {
     ctx.globalAlpha = Math.min(1, q.life * 2.5);
-    if (q.ring) { ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, 7); ctx.stroke(); }
+    if (q.flash) { ctx.globalAlpha = q.life / q.max; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(q.x, q.y, q.r * (1.6 - q.life / q.max * 0.6), 0, 7); ctx.fill(); }
+    else if (q.spark) { ctx.strokeStyle = q.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.04, q.y - q.vy * 0.04); ctx.stroke(); }
+    else if (q.ring) { if (q.max) ctx.globalAlpha = q.life / q.max; ctx.strokeStyle = q.color || '#ffeb3b'; ctx.lineWidth = q.w || 5; ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, 7); ctx.stroke(); }
     else { ctx.fillStyle = q.color; ctx.fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size); }
   }
   ctx.globalAlpha = 1;
