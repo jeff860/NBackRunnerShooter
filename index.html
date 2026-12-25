@@ -81,6 +81,9 @@
     <label>총알 발사 모드</label>
     <div class="row"><button id="f-aim">자동 조준</button><button id="f-front">정면</button></div>
     <div class="row"><button id="f-focus">중앙 집중</button><button id="f-fan">부채꼴</button></div>
+    <label>병력 모양</label>
+    <div class="row"><button id="k-circle">도형(원)</button><button id="k-soldier">우주 병사</button><button id="k-cat">고양이</button></div>
+    <div class="row"><button id="k-robot">로봇·드론</button><button id="k-slime">슬라임</button></div>
     <label>적 이동</label>
     <div class="row">
       <button id="m-side">좌우 이동 + 하강</button>
@@ -171,7 +174,7 @@ function reset(chal, real) {
 }
 
 // ---------- 저장 (IndexedDB, 닉네임별) ----------
-const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false, n: 1, sound: true, auto: true, mob: 'hp', cnt: 1, unlocked: 1, prog: {}, realUnlocked: 1, realProg: {}, realTune: null};
+const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false, n: 1, sound: true, auto: true, mob: 'hp', cnt: 1, unlocked: 1, prog: {}, realUnlocked: 1, realProg: {}, realTune: null, skin: 'circle'};
 let cfg = {...DEFAULTS}, db = null;
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const store = (name, rw) => db.transaction(name, rw ? 'readwrite' : 'readonly').objectStore(name);
@@ -298,6 +301,7 @@ function updateBoss(dt, run) {
 // ---------- 메뉴 ----------
 const $ = id => document.getElementById(id);
 const SHOTS = ['aim', 'front', 'focus', 'fan'];
+const SKINS = ['circle', 'soldier', 'cat', 'robot', 'slime'];
 let draft;                                       // 설정 화면에서 편집 중인 값
 function showPanel(name) {
   $('menu').classList.toggle('hide', !name);
@@ -309,6 +313,7 @@ function fillSettings() {
   $('s-fire').value = draft.fire;
   $('s-fireval').textContent = draft.fire + '%' + (draft.fire === 100 ? ' (기본)' : '');
   for (const m of SHOTS) $('f-' + m).classList.toggle('on', draft.shot === m);
+  for (const k of SKINS) $('k-' + k).classList.toggle('on', (draft.skin || 'circle') === k);
   $('m-side').classList.toggle('on', draft.move === 'side');
   $('m-chase').classList.toggle('on', draft.move === 'chase');
 }
@@ -414,6 +419,7 @@ $('r-me').onclick = () => showRank(true);
 $('r-all').onclick = () => showRank(false);
 $('s-fire').oninput = e => { draft.fire = +e.target.value; fillSettings(); };
 for (const m of SHOTS) $('f-' + m).onclick = () => { draft.shot = m; fillSettings(); };
+for (const k of SKINS) $('k-' + k).onclick = () => { draft.skin = k; fillSettings(); };
 $('m-side').onclick = () => { draft.move = 'side'; fillSettings(); };
 $('m-chase').onclick = () => { draft.move = 'chase'; fillSettings(); };
 $('s-nick').onchange = async e => {              // 기존 닉네임이면 그 사람의 설정을 불러옴
@@ -978,11 +984,53 @@ function draw() {
   // 플레이어 분대
   const p = g.player;
   const soldier = i => {
-    const {x, y} = soldierPos(i), lead = i === 0;
-    ctx.fillStyle = lead ? '#ffd740' : '#4fc3f7';
-    ctx.beginPath(); ctx.arc(x, y, lead ? R_LEAD : R_MATE, 0, 7); ctx.fill();
-    ctx.strokeStyle = lead ? '#fff' : '#e1f5fe'; ctx.lineWidth = lead ? 3 : 2; ctx.stroke();
-    if (lead) text(Math.max(0, p.hp), x, y + 5, 15, '#06233a');
+    const {x, y} = soldierPos(i), lead = i === 0, r = lead ? R_LEAD : R_MATE, k = r / 22;
+    const hp = (dy, size) => text(Math.max(0, p.hp), x, y + dy * k + size * k * .35, size * k, '#222');
+    const skin = cfg.skin || 'circle';
+    if (skin === 'circle') {
+      ctx.fillStyle = lead ? '#ffd740' : '#4fc3f7';
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      ctx.strokeStyle = lead ? '#fff' : '#e1f5fe'; ctx.lineWidth = lead ? 3 : 2; ctx.stroke();
+      if (lead) text(Math.max(0, p.hp), x, y + 5, 15, '#06233a');
+      return;
+    }
+    const disc = (cx, cy, cr, f, st) => { ctx.beginPath(); ctx.arc(cx, cy, cr, 0, 7); ctx.fillStyle = f; ctx.fill(); if (st) { ctx.strokeStyle = st; ctx.lineWidth = 2 * Math.max(.6, k); ctx.stroke(); } };
+    const poly = (f, ...pts) => { ctx.beginPath(); ctx.moveTo(...pts[0]); for (const q of pts.slice(1)) ctx.lineTo(...q); ctx.closePath(); ctx.fillStyle = f; ctx.fill(); };
+    const crown = (cy) => poly('#ffd740', [x - 9 * k, cy], [x - 9 * k, cy - 9 * k], [x - 4.5 * k, cy - 4 * k], [x, cy - 11 * k], [x + 4.5 * k, cy - 4 * k], [x + 9 * k, cy - 9 * k], [x + 9 * k, cy]);
+    ctx.lineWidth = 2;
+    if (skin === 'soldier') {
+      const R = 24 * k; disc(x, y, R, lead ? '#ffd740' : '#eceff1', '#6b7aa8');
+      ctx.beginPath(); ctx.ellipse(x, y - R * .2, R * .72, R * .42, 0, 0, 7); ctx.fillStyle = '#1c3b6b'; ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x - R * .25, y - R * .32, R * .22, R * .1, -.4, 0, 7); ctx.fillStyle = '#8fd3ff'; ctx.fill();
+      if (lead) hp(24 * .52, 14);
+    } else if (skin === 'cat') {
+      const R = 22 * k;
+      poly('#ef8a2f', [x - R * .9, y - R * .2], [x - R * .8, y - R * 1.25], [x - R * .15, y - R * .85]);
+      poly('#ef8a2f', [x + R * .9, y - R * .2], [x + R * .8, y - R * 1.25], [x + R * .15, y - R * .85]);
+      disc(x, y, R, '#ffa94d', '#b5651d');
+      disc(x - R * .38, y - R * .15, R * .14, '#222'); disc(x + R * .38, y - R * .15, R * .14, '#222');
+      poly('#d4537e', [x - R * .1, y + R * .05], [x + R * .1, y + R * .05], [x, y + R * .2]);
+      if (lead) { crown(y - R * 1.1); hp(22 * .58, 12); }
+    } else if (skin === 'robot') {
+      if (lead) {
+        const R = 24 * k; ctx.fillStyle = '#b0bec5'; ctx.strokeStyle = '#546e7a';
+        ctx.beginPath(); ctx.roundRect(x - R, y - R * .9, R * 2, R * 1.8, 6); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, y - R * .9); ctx.lineTo(x, y - R * 1.35); ctx.stroke();
+        disc(x, y - R * 1.4, 3 * k, '#ff5252'); disc(x, y - R * .3, R * .38, '#263238'); disc(x, y - R * .3, R * .2, '#4dd0e1');
+        hp(24 * .5, 14);
+      } else {
+        const R = 11 * k * 2; ctx.strokeStyle = '#546e7a';
+        ctx.beginPath(); ctx.moveTo(x - R * 1.3, y - R * 1.1); ctx.lineTo(x + R * 1.3, y - R * 1.1); ctx.stroke();
+        disc(x, y, R, '#cfd8dc', '#546e7a'); disc(x, y, R * .45, '#4dd0e1');
+      }
+    } else {
+      const R = 24 * k;
+      ctx.beginPath(); ctx.moveTo(x - R * 1.1, y + R * .8); ctx.bezierCurveTo(x - R * 1.2, y - R * 1.3, x + R * 1.2, y - R * 1.3, x + R * 1.1, y + R * .8); ctx.closePath();
+      ctx.fillStyle = '#69d36e'; ctx.fill(); ctx.strokeStyle = '#2e7d32'; ctx.stroke();
+      disc(x - R * .35, y - R * .1, R * .2, '#fff'); disc(x + R * .35, y - R * .1, R * .2, '#fff');
+      disc(x - R * .3, y - R * .08, R * .09, '#222'); disc(x + R * .4, y - R * .08, R * .09, '#222');
+      if (lead) { crown(y - R * .75); hp(24 * .4, 12); }
+    }
   };
   for (let i = 1; i < Math.min(p.squad, p.slots.length); i++) soldier(i);   // 병력이 바뀐 같은 프레임엔 자리가 아직 없을 수 있음
   soldier(0);                                       // 기준 병사는 맨 위에 그림
