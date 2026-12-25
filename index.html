@@ -976,13 +976,13 @@ function draw() {
   // 보스
   if (g.boss) {
     const b = g.boss;
-    ctx.fillStyle = b.flash > 0 ? '#f8bbd0' : '#6a1b4d'; ctx.beginPath(); ctx.arc(b.x, b.y, 70, 0, 7); ctx.fill();
-    ctx.strokeStyle = '#ff5252'; ctx.lineWidth = 6; ctx.stroke();
-    text('BOSS', b.x, b.y - 6, 30, '#fff');
-    text(Math.ceil(b.hp), b.x, b.y + 30, 26, '#ffd740');
+    const sk = (cfg.skin || 'circle') !== 'circle', dy = sk ? 12 : 0;
+    enemyBody({x: b.x, y: b.y, r: 70}, b.flash > 0 ? '#f8bbd0' : '#6a1b4d', '#ff5252', 6);
+    text('BOSS', b.x, b.y - 6 + dy, 30, '#fff');
+    text(Math.ceil(b.hp), b.x, b.y + 30 + dy, 26, '#ffd740');
     ctx.fillStyle = '#300'; ctx.fillRect(b.x - 70, b.y + 80, 140, 10);
     ctx.fillStyle = '#ff5252'; ctx.fillRect(b.x - 70, b.y + 80, 140 * b.hp / b.max, 10);
-    text(b.charge ? '돌진!' : Math.ceil(b.time) + '초', b.x, b.y - 80, 18, '#ff8a80');
+    text(b.charge ? '돌진!' : Math.ceil(b.time) + '초', b.x, b.y - (sk ? 105 : 80), 18, '#ff8a80');
   }
 
   // 게이트
