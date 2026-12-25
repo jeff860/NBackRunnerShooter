@@ -37,9 +37,10 @@
   #pad button.on{background:#ff9100;color:#000;border-color:#ffd180}
   #pad button[data-key]::after{content:attr(data-key);display:block;font-size:10px;font-weight:normal;color:#ffd180}
   #pad button.on[data-key]::after{color:#000}
-  #pad button#o-fever[data-key]::after,#pad button#o-hist[data-key]::after,#pad button#o-mob[data-key]::after,#pad button#o-move[data-key]::after,#pad button#o-def[data-key]::after,#pad button#o-snd[data-key]::after,#pad button#o-auto[data-key]::after,#pad button#o-quit[data-key]::after{display:inline;margin-left:4px}
-  #pad.locked button:not(#o-quit):not(#o-fever),#pad.locked #o-shot{opacity:.5;cursor:default}
-  #pad button#o-quit{position:fixed;left:6px;top:100px;width:auto;height:34px;padding:0 10px;cursor:pointer}
+  #pad button#o-fever[data-key]::after,#pad button#o-hist[data-key]::after,#pad button#o-mob[data-key]::after,#pad button#o-move[data-key]::after,#pad button#o-def[data-key]::after,#pad button#o-snd[data-key]::after,#pad button#o-auto[data-key]::after,#pad button#o-quit[data-key]::after,#pad button#o-pause[data-key]::after{display:inline;margin-left:4px}
+  #pad.locked button:not(#o-quit):not(#o-fever):not(#o-pause),#pad.locked #o-shot{opacity:.5;cursor:default}
+  #pad button#o-quit,#pad button#o-pause{position:fixed;left:6px;top:100px;width:auto;height:34px;padding:0 10px;cursor:pointer}
+  #pad button#o-pause{top:140px}
 </style>
 </head>
 <body>
@@ -125,6 +126,7 @@
   <button id="o-auto"></button>
   <button id="o-snd"></button>
   <button id="o-quit">■ 중단</button>
+  <button id="o-pause">⏸ 일시정지</button>
 </div>
 <script>
 const W = 480;                              // 캔버스 폭
@@ -402,7 +404,7 @@ function fullscreen() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
 }
 function lockPad(on) {                               // 실전 모드: 중단 외의 overlay 버튼은 보이기만 함
-  for (const x of $('pad').querySelectorAll('button, input')) x.disabled = on && x.id !== 'o-quit' && x.id !== 'o-fever';
+  for (const x of $('pad').querySelectorAll('button, input')) x.disabled = on && x.id !== 'o-quit' && x.id !== 'o-fever' && x.id !== 'o-pause';
   $('pad').classList.toggle('locked', on);
 }
 function start(chal, real) { initAudio(); restoreCfg(); if (real) realCfg(chal); reset(chal, real); lockPad(g.real); cfg.hist = false; mode = 'play'; showPanel(null); document.activeElement.blur(); padLabels(); $('pad').hidden = false; }
@@ -449,6 +451,7 @@ function padLabels() {
   $('o-gap').textContent = '병력간격\n' + cfg.gap + '%';
   $('o-squad').textContent = '병력\n' + g.player.squad + '명';
   $('o-n').textContent = 'N\n' + g.N;
+  $('o-pause').textContent = g.paused ? '▶ 계속' : '⏸ 일시정지';
   $('o-fever').textContent = g.feverOn ? '필살 ON' : '필살 OFF';
   $('o-fever').classList.toggle('on', !!g.feverOn);
   $('o-hist').textContent = cfg.hist ? '기록 ON' : '기록 OFF';
@@ -528,6 +531,14 @@ $('o-auto').onclick = () => { cfg.auto = !cfg.auto; g.win = []; padLabels(); sav
 $('o-snd').onmousedown = e => e.preventDefault();
 $('o-snd').onclick = () => { cfg.sound = !cfg.sound; initAudio(); padLabels(); saveCfg(); };
 
+// 일시정지: 스페이스 키 (실전 모드에서도 동작)
+$('o-pause').onmousedown = e => e.preventDefault();
+function togglePause() {
+  if (mode !== 'play') return;
+  g.paused = !g.paused; padLabels();
+}
+$('o-pause').onclick = togglePause;
+
 // 게임 중단: 실수 방지를 위해 2초 안에 한 번 더 눌러야 첫 메뉴로
 let quitAt = -Infinity;
 $('o-quit').onmousedown = e => e.preventDefault();
@@ -552,6 +563,8 @@ const KEY_STEP = { Digit1: ['o-speed', -1], Digit2: ['o-speed', 1], Digit3: ['o-
 const KEY_BTN = { KeyH: 'o-hist', KeyE: 'o-mob', KeyM: 'o-move', KeyU: 'o-auto', KeyK: 'o-snd', KeyB: 'o-def', Escape: 'o-quit' };
 function padKey(e) {
   if (mode !== 'play' || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) togglePause(); return; }
+  if (g.paused && e.code !== 'Escape') return;
   const st = KEY_STEP[e.code];
   if (st) { step(st[0], st[1]); return; }
   if (e.repeat) return;
@@ -562,7 +575,7 @@ function padKey(e) {
   }
 }
 const KEY_TITLE = { 'o-speed': '1/2', 'o-gap': '3/4', 'o-squad': '5/6', 'o-cnt': '7/8', 'o-n': '9/0', 'o-fever': 'F', 'o-hist': 'H',
-                    'o-mob': 'E', 'o-move': 'M', 'o-auto': 'U', 'o-snd': 'K', 'o-def': 'B', 'o-quit': 'Esc 두 번', 'o-shot': 'J' };
+                    'o-mob': 'E', 'o-move': 'M', 'o-auto': 'U', 'o-snd': 'K', 'o-def': 'B', 'o-quit': 'Esc 두 번', 'o-pause': 'Space', 'o-shot': 'J' };
 for (const id in KEY_TITLE) $(id).title = '키: ' + KEY_TITLE[id];
 if (isPC) {                                            // 키보드가 있는 환경: 버튼에 키 표시
   for (const id in KEY_TITLE) if (id !== 'o-shot') $(id).dataset.key = id === 'o-quit' ? 'Esc' : KEY_TITLE[id];
@@ -606,7 +619,7 @@ cv.addEventListener('pointermove', e => { if (mode === 'play' && (e.pointerType 
 for (const type of ['pointerup', 'pointercancel'])
   cv.addEventListener(type, e => { if (e.pointerId === moveId) moveId = null; });
 // 두 번째 손가락은 click 이벤트가 생기지 않으므로 overlay 토글·라디오는 직접 눌러 줌
-for (const el of document.querySelectorAll('#o-shot label, #o-fever, #o-hist, #o-mob, #o-move, #o-def, #o-snd, #o-auto, #o-quit'))
+for (const el of document.querySelectorAll('#o-shot label, #o-fever, #o-hist, #o-mob, #o-move, #o-def, #o-snd, #o-auto, #o-quit, #o-pause'))
   el.addEventListener('pointerup', e => { if (e.pointerType === 'touch' && !e.isPrimary) el.click(); });
 
 // ---------- 스폰 ----------
@@ -1047,9 +1060,10 @@ function overlay(title, lines) {
 
 function frame(now) {
   const dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
-  if (mode === 'play') update(dt);
+  if (mode === 'play' && !g.paused) update(dt);
   draw();
   if (mode === 'over' && !g.overAt) { g.overAt = performance.now(); saveScore(); $('pad').hidden = true; }
+  if (mode === 'play' && g.paused) overlay('일시정지', ['스페이스 키 또는 버튼으로 계속']);
   if (mode === 'over') overlay('GAME OVER', [
     `점수 ${g.score}   처치 ${g.kills}`,
     `최고 N ${g.maxN}   정답 ${g.correct}   오답 ${g.total - g.correct}`,
