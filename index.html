@@ -542,8 +542,27 @@ $('o-quit').onclick = () => {
 };
 
 // ---------- 입력 ----------
+// overlay 버튼 단축키 (이동은 방향키/WASD, 필살은 F). 숫자 키는 − / + 쌍
+const KEY_STEP = { Digit1: ['o-speed', -1], Digit2: ['o-speed', 1], Digit3: ['o-gap', -1], Digit4: ['o-gap', 1],
+                   Digit5: ['o-squad', -1], Digit6: ['o-squad', 1], Digit7: ['o-cnt', -1], Digit8: ['o-cnt', 1],
+                   Digit9: ['o-n', -1], Digit0: ['o-n', 1] };
+const KEY_BTN = { KeyH: 'o-hist', KeyE: 'o-mob', KeyM: 'o-move', KeyU: 'o-auto', KeyK: 'o-snd', KeyB: 'o-def', Escape: 'o-quit' };
+function padKey(e) {
+  if (mode !== 'play' || e.ctrlKey || e.altKey || e.metaKey) return;
+  const st = KEY_STEP[e.code];
+  if (st) { step(st[0], st[1]); return; }
+  if (e.repeat) return;
+  if (KEY_BTN[e.code]) $(KEY_BTN[e.code]).click();
+  else if (e.code === 'KeyJ' && !g.real) {                // 발사 모드 순환
+    const i = SHOTS.indexOf(cfg.shot);
+    $('pad').querySelector('input[value="' + SHOTS[(i + 1) % SHOTS.length] + '"]').click();
+  }
+}
+const KEY_TITLE = { 'o-speed': '1/2', 'o-gap': '3/4', 'o-squad': '5/6', 'o-cnt': '7/8', 'o-n': '9/0', 'o-fever': 'F', 'o-hist': 'H',
+                    'o-mob': 'E', 'o-move': 'M', 'o-auto': 'U', 'o-snd': 'K', 'o-def': 'B', 'o-quit': 'Esc 두 번', 'o-shot': 'J' };
+for (const id in KEY_TITLE) $(id).title = '키: ' + KEY_TITLE[id];
 const keys = {};
-addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') toMenu(); if (e.key.toLowerCase() === 'f' && !e.repeat) toggleFever(); });
+addEventListener('keydown', e => { padKey(e); keys[e.key.toLowerCase()] = true; if (e.key === ' ' || e.key === 'Enter') toMenu(); if (e.key.toLowerCase() === 'f' && !e.repeat) toggleFever(); });
 addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
 function px(e) { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; }
 // 터치 기기는 탭할 때 전체 화면 (아이폰은 미지원이라 무시됨)
