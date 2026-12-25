@@ -70,16 +70,7 @@
     <p id="c-rule">정답 <b>100개</b> 누적 또는 <b>50연속</b> 정답이면 다음 N이 열립니다.<br>도전 중에는 N이 고정됩니다.</p>
     <p id="c-note"></p>
     <div id="c-list"></div>
-    <button id="b-rtune">난이도 설정</button>
     <button id="b-back3">뒤로</button>
-  </div>
-  <div class="panel" id="p-rtune" hidden>
-    <h1>실전 난이도 설정</h1>
-    <p>단계별 속도, 적 수, 통과 기준을 정합니다.<br>통과: 누적 정답 또는 연속 정답 중 하나만 채우면 됩니다.</p>
-    <table id="t-rows"></table>
-    <button class="main" id="b-rsave">저장</button>
-    <button id="b-rreset">기본값으로 되돌리기</button>
-    <button id="b-rback">취소</button>
   </div>
   <div class="panel" id="p-set" hidden>
     <h1>설정</h1>
@@ -95,6 +86,10 @@
       <button id="m-side">좌우 이동 + 하강</button>
       <button id="m-chase">나를 향해 하강</button>
     </div>
+    <label>N 실전 모드 난이도 (단계별)</label>
+    <p>속도, 적 수, 통과 기준을 정합니다. 통과: 누적 정답 또는 연속 정답 중 하나만 채우면 됩니다.</p>
+    <table id="t-rows"></table>
+    <button id="b-rreset">난이도 기본값으로 되돌리기</button>
     <button class="main" id="b-save">저장</button>
     <button id="b-back1">취소</button>
   </div>
@@ -305,7 +300,7 @@ const SHOTS = ['aim', 'front', 'focus', 'fan'];
 let draft;                                       // 설정 화면에서 편집 중인 값
 function showPanel(name) {
   $('menu').classList.toggle('hide', !name);
-  for (const n of ['main', 'set', 'rank', 'chal', 'rtune']) $('p-' + n).hidden = n !== name;
+  for (const n of ['main', 'set', 'rank', 'chal']) $('p-' + n).hidden = n !== name;
   $('who').textContent = '플레이어: ' + cfg.nick;
 }
 function fillSettings() {
@@ -340,12 +335,12 @@ const CHAL_PASS = 100, CHAL_COMBO = 50, CHAL_MAX = 10;
 const chalKeys = real => real ? ['realUnlocked', 'realProg', '실전'] : ['unlocked', 'prog', '도전'];
 const DEV_OPEN_REAL = true;                        // 개발 단계: 실전 전 단계 열기. 출시 때 false
 const realRow = n => cfg.realTune?.[n - 1] ?? REAL[n - 1];
+const draftRow = n => draft.realTune?.[n - 1] ?? REAL[n - 1];
 const chalGoal = (real, n) => real ? realRow(n).slice(2) : [CHAL_PASS, CHAL_COMBO];
 function showChal(real) {
   const [u, key, name] = chalKeys(real);
   showPanel('chal');
   $('c-title').textContent = 'N ' + name + ' 모드';
-  $('b-rtune').hidden = !real;
   $('c-rule').innerHTML = (real ? '통과 기준(누적 정답 / 연속 정답)은 단계마다 다릅니다.' : '정답 <b>100개</b> 누적 또는 <b>50연속</b> 정답이면 다음 N이 열립니다.') + '<br>도전 중에는 N이 고정됩니다.';
   $('c-note').textContent = real ? '집중 발사 · 적 다수 · 추적. 단계별 속도·적 수가 고정되며 오른쪽 버튼은 보이기만 하고 동작하지 않습니다.' : '';
   const box = $('c-list'); box.textContent = '';
@@ -359,16 +354,15 @@ function showChal(real) {
     box.append(b);
   }
 }
-// 실전 난이도 설정 화면: [속도%, 적 수 배율, 통과 누적 정답, 통과 연속 정답]을 단계별로 편집
+// 실전 난이도: 설정 화면 안의 표. [속도%, 적 수 배율, 통과 누적 정답, 통과 연속 정답]을 단계별로 편집
 const RT_FIELDS = [['속도%', 50, 500, 10], ['적 수', 0.3, 5, 0.1], ['정답', 1, 500, 1], ['연속', 1, 200, 1]];
-function showRtune() {
-  showPanel('rtune');
+function fillRtune() {
   const t = $('t-rows'); t.textContent = '';
   const head = t.insertRow();
   for (const v of ['N', ...RT_FIELDS.map(f => f[0])]) head.appendChild(Object.assign(document.createElement('th'), {textContent: v}));
   for (let n = 1; n <= CHAL_MAX; n++) {
     const tr = t.insertRow(); tr.insertCell().textContent = n;
-    realRow(n).forEach((v, i) => {
+    draftRow(n).forEach((v, i) => {
       const [, min, max, step] = RT_FIELDS[i];
       const inp = Object.assign(document.createElement('input'), {type: 'number', min, max, step, value: v});
       inp.inputMode = 'decimal'; inp.dataset.n = n; inp.dataset.i = i;
@@ -376,19 +370,15 @@ function showRtune() {
     });
   }
 }
-$('b-rtune').onclick = showRtune;
-$('b-rback').onclick = () => showChal(true);
-$('b-rreset').onclick = async () => { cfg.realTune = null; await saveCfg(); showRtune(); };
-$('b-rsave').onclick = async () => {
+function readRtune() {                               // 표의 값을 draft.realTune에 반영 (기본값과 같으면 null)
   const rows = REAL.map(row => row.slice());
   for (const inp of $('t-rows').querySelectorAll('input')) {
     const [, min, max] = RT_FIELDS[+inp.dataset.i], v = parseFloat(inp.value);
     if (!isNaN(v)) rows[inp.dataset.n - 1][inp.dataset.i] = Math.round(clamp(v, min, max) * 10) / 10;   // 범위 밖/빈 칸 보정
   }
-  cfg.realTune = rows;
-  await saveCfg();
-  showChal(true);
-};
+  draft.realTune = JSON.stringify(rows) === JSON.stringify(REAL) ? null : rows;
+}
+$('b-rreset').onclick = () => { draft.realTune = null; fillRtune(); };
 function chalProgress() {                            // 정답을 맞힐 때마다 호출
   const [u, key, name] = chalKeys(g.real), n = g.chal, pr = cfg[key][n] || (cfg[key][n] = {c: 0, best: 0});
   const [pass, combo] = chalGoal(g.real, n);
@@ -416,7 +406,7 @@ $('b-start').onclick = () => { if (matchMedia('(pointer:coarse)').matches) fulls
 $('b-chal').onclick = () => showChal(false);
 $('b-real').onclick = () => showChal(true);
 $('b-back3').onclick = () => showPanel('main');
-$('b-set').onclick = () => { draft = {...cfg}; fillSettings(); showPanel('set'); };
+$('b-set').onclick = () => { draft = {...cfg}; fillSettings(); fillRtune(); showPanel('set'); };
 $('b-rank').onclick = () => { showPanel('rank'); showRank(true); };
 $('b-back1').onclick = $('b-back2').onclick = () => showPanel('main');
 $('r-me').onclick = () => showRank(true);
@@ -430,10 +420,11 @@ $('s-nick').onchange = async e => {              // 기존 닉네임이면 그 �
   const saved = db && await req(store('users').get(draft.nick));
   if (saved) draft = {...DEFAULTS, ...saved};
   else { draft.unlocked = draft.realUnlocked = 1; draft.prog = {}; draft.realProg = {}; draft.realTune = null; }          // 새 닉네임은 도전 기록 없이 시작
-  fillSettings();
+  fillSettings(); fillRtune();
 };
 $('b-save').onclick = async () => {
   draft.nick = $('s-nick').value.trim() || DEFAULTS.nick;
+  readRtune();
   cfg = {...draft};
   await saveCfg();
   showPanel('main');
