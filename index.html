@@ -38,7 +38,7 @@
   #pad button[data-key]::after{content:attr(data-key);display:block;font-size:10px;font-weight:normal;color:#ffd180}
   #pad button.on[data-key]::after{color:#000}
   #pad button#o-fever[data-key]::after,#pad button#o-hist[data-key]::after,#pad button#o-mob[data-key]::after,#pad button#o-move[data-key]::after,#pad button#o-def[data-key]::after,#pad button#o-snd[data-key]::after,#pad button#o-auto[data-key]::after,#pad button#o-quit[data-key]::after,#pad button#o-pause[data-key]::after{display:inline;margin-left:4px}
-  #pad.locked button:not(#o-quit):not(#o-fever):not(#o-pause),#pad.locked #o-shot{opacity:.5;cursor:default}
+  #pad.locked button:not(#o-quit):not(#o-fever):not(#o-pause){opacity:.5;cursor:default}
   #pad button#o-quit,#pad button#o-pause{position:fixed;left:6px;top:100px;width:auto;height:34px;padding:0 10px;cursor:pointer}
   #pad button#o-pause{top:140px}
 </style>
@@ -342,7 +342,7 @@ function showChal(real) {
   showPanel('chal');
   $('c-title').textContent = 'N ' + name + ' 모드';
   $('c-rule').innerHTML = (real ? '통과 기준(누적 정답 / 연속 정답)은 단계마다 다릅니다.' : '정답 <b>100개</b> 누적 또는 <b>50연속</b> 정답이면 다음 N이 열립니다.') + '<br>도전 중에는 N이 고정됩니다.';
-  $('c-note').textContent = real ? '집중 발사 · 적 다수 · 추적. 단계별 속도·적 수가 고정되며 오른쪽 버튼은 보이기만 하고 동작하지 않습니다.' : '';
+  $('c-note').textContent = real ? '기본 집중 발사(발사 모드는 바꿀 수 있음) · 적 다수 · 추적. 단계별 속도·적 수가 고정되며 나머지 오른쪽 버튼은 보이기만 합니다.' : '';
   const box = $('c-list'); box.textContent = '';
   for (let n = 1; n <= CHAL_MAX; n++) {
     const pr = cfg[key][n] || {c: 0, best: 0}, open = (real && DEV_OPEN_REAL) || n <= cfg[u], done = n < cfg[u], [pass, combo] = chalGoal(real, n);
@@ -394,7 +394,7 @@ function fullscreen() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
 }
 function lockPad(on) {                               // 실전 모드: 중단 외의 overlay 버튼은 보이기만 함
-  for (const x of $('pad').querySelectorAll('button, input')) x.disabled = on && x.id !== 'o-quit' && x.id !== 'o-fever' && x.id !== 'o-pause';
+  for (const x of $('pad').querySelectorAll('button, input')) x.disabled = on && x.id !== 'o-quit' && x.id !== 'o-fever' && x.id !== 'o-pause' && x.name !== 'shot';
   $('pad').classList.toggle('locked', on);
 }
 function start(chal, real) { initAudio(); restoreCfg(); if (real) realCfg(chal); reset(chal, real); lockPad(g.real); cfg.hist = false; mode = 'play'; showPanel(null); document.activeElement.blur(); padLabels(); $('pad').hidden = false; }
@@ -560,7 +560,7 @@ function padKey(e) {
   if (st) { step(st[0], st[1]); return; }
   if (e.repeat) return;
   if (KEY_BTN[e.code]) $(KEY_BTN[e.code]).click();
-  else if (e.code === 'KeyJ' && !g.real) {                // 발사 모드 순환
+  else if (e.code === 'KeyJ') {                // 발사 모드 순환
     const i = SHOTS.indexOf(cfg.shot);
     $('pad').querySelector('input[value="' + SHOTS[(i + 1) % SHOTS.length] + '"]').click();
   }
