@@ -682,6 +682,7 @@ function resolveGate(gt) {
     g.streak = 0; g.combo = 0;
     g.player.squad = Math.max(1, g.player.squad - 1);
     g.player.hp -= 20;
+    dmgPop(g.player.x, g.player.y - 60, 20, '#ff5252', 30);
     sfx('bad');
     resultFx(false);
     g.enemies.push({x: 60 + Math.random() * (W - 120), y: -40, hp: 50, max: 50, v: 80,
@@ -730,7 +731,7 @@ function drawStreak() {
   if (g.pop && mode === 'play') {
     const a = 1 - g.pop.life / 0.7;
     ctx.globalAlpha = 1 - a * a;
-    text(g.pop.text, W / 2, 120, 34 * (1 + Math.max(0, .2 - a) * 3), g.pop.color);
+    text(g.pop.text, W / 2, cfg.hist ? 180 : 130, 34 * (1 + Math.max(0, .2 - a) * 3), g.pop.color);
     ctx.globalAlpha = 1;
   }
 }
@@ -1173,7 +1174,7 @@ function goalLine() {
   const [u, key] = chalKeys(g.real), [pass, combo, game] = chalGoal(g.real, g.chal);
   if (g.chal < cfg[u]) return `N${g.chal} 통과!`;
   const c = (cfg[key][g.chal] || {c: 0}).c;
-  return `통과까지 연속 ${Math.max(0, combo - g.top)} · 한 판 ${Math.max(0, game - g.correct)} · 누적 ${Math.max(0, pass - c)}개`;
+  return `누적 ${Math.max(0, pass - c)}개 남음 (또는 한 판 ${game}개 · ${combo}연속)`;
 }
 function gameOver() {
   overlay('GAME OVER', [
