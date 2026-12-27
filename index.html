@@ -913,16 +913,11 @@ function explode(e) {                                 // 적 처치: 섬광 + �
 function dmgPop(x, y, n, color, size) {               // 맞은 자리에 떠오르는 피해 숫자
   g.floats.push({text: '-' + Math.round(n), color, x: x + (Math.random() - .5) * 20, y, size, vy: 90, life: size > 20 ? 0.9 : 0.6});
 }
-// 총알로 깎인 적·보스 체력: 크게 보이고, 0.2초 안의 연속 타격은 한 숫자로 합산
-const HIT_SIZE = 36, HIT_MERGE = 0.2;
+// 총알로 깎인 적·보스 체력: 크게, 맞을 때마다 하나씩 겹쳐 보임
+const HIT_SIZE = 36;
 function hitPop(t, y, n, color) {
-  let f = t.pop;
-  if (f && g.t - f.born < HIT_MERGE) { f.n += n; f.text = '-' + Math.round(f.n); }
-  else {
-    dmgPop(t.x, y, n, color, HIT_SIZE);
-    f = t.pop = g.floats[g.floats.length - 1]; f.n = n; f.born = g.t;
-  }
-  f.punch = g.t;                                   // 맞을 때마다 순간적으로 커짐
+  dmgPop(t.x, y, n, color, HIT_SIZE);
+  g.floats[g.floats.length - 1].punch = g.t;       // 뜨는 순간 더 크게
 }
 function float(text, color) { g.floats.push({text, color, y: g.player.y - 60, life: 1.2}); }
 
