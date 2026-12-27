@@ -38,7 +38,7 @@
   #pad button[data-key]::after{content:attr(data-key);display:block;font-size:10px;font-weight:normal;color:#ffd180}
   #pad button.on[data-key]::after{color:#000}
   #pad button#o-fever[data-key]::after,#pad button#o-hist[data-key]::after,#pad button#o-mob[data-key]::after,#pad button#o-move[data-key]::after,#pad button#o-def[data-key]::after,#pad button#o-snd[data-key]::after,#pad button#o-auto[data-key]::after,#pad button#o-quit[data-key]::after,#pad button#o-pause[data-key]::after{display:inline;margin-left:4px}
-  #pad.locked button:not(#o-quit):not(#o-fever):not(#o-pause){opacity:.5;cursor:default}
+  #pad.locked button:not(#o-quit):not(#o-fever):not(#o-hist):not(#o-pause){opacity:.5;cursor:default}
   #pad button#o-quit,#pad button#o-pause{position:fixed;left:6px;top:100px;width:auto;height:34px;padding:0 10px;cursor:pointer}
   #pad button#o-pause{top:140px}
 </style>
@@ -56,7 +56,7 @@
     적 터치(클릭): 그 적에게 집중 사격<br>
     게이트 판정은 금색 병사 위치 기준<br>
     3연속부터 정답마다 필살 7초 저장 (필살 버튼 ON/OFF, 오답 전까지 콤보 유지) / 10문제마다 보스<br>
-    오답이면 특수 적 S 출현: 잡으면 기록 5초 표시<br>
+    오답이면 특수 적 S 출현: 잡으면 힌트 1회 적립 (💡 힌트 버튼으로 5초 표시)<br>
     점수 30 이하면 보너스 B: 잡으면 필살 10초 저장</p>
     <p id="who"></p>
     <button class="main" id="b-start">시작</button>
@@ -168,7 +168,7 @@ function reset(chal, real) {
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
     fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: n0, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: n0, win: [],             // 자극 기록, 현재 N, 최근 판정
-    correct: 0, total: 0, streak: 0, combo: 0, hold: 0, fx: null, top: 0, fever: 0, feverOn: false, bonusUsed: false, boss: null, maxN: 1,
+    correct: 0, total: 0, streak: 0, combo: 0, hold: 0, fx: null, top: 0, fever: 0, feverOn: false, bonusUsed: false, boss: null, maxN: 1, hints: 0,
   };
   g.maxN = n0;
 }
@@ -404,7 +404,7 @@ function fullscreen() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
 }
 function lockPad(on) {                               // 실전 모드: 중단 외의 overlay 버튼은 보이기만 함
-  for (const x of $('pad').querySelectorAll('button, input')) x.disabled = on && x.id !== 'o-quit' && x.id !== 'o-fever' && x.id !== 'o-pause' && x.name !== 'shot';
+  for (const x of $('pad').querySelectorAll('button, input')) x.disabled = on && x.id !== 'o-quit' && x.id !== 'o-fever' && x.id !== 'o-hist' && x.id !== 'o-pause' && x.name !== 'shot';
   $('pad').classList.toggle('locked', on);
 }
 function start(chal, real) { initAudio(); restoreCfg(); if (real) realCfg(chal); reset(chal, real); lockPad(g.real); cfg.hist = false; mode = 'play'; showPanel(null); document.activeElement.blur(); padLabels(); $('pad').hidden = false; }
@@ -456,7 +456,7 @@ function padLabels() {
   $('o-pause').textContent = g.paused ? '▶ 계속' : '⏸ 일시정지';
   $('o-fever').textContent = g.feverOn ? '필살 ON' : '필살 OFF';
   $('o-fever').classList.toggle('on', !!g.feverOn);
-  $('o-hist').textContent = cfg.hist ? '기록 ON' : '기록 OFF';
+  $('o-hist').textContent = cfg.hist ? '💡 힌트 ON' : '💡 힌트 ×' + g.hints;
   $('o-mob').textContent = cfg.mob === 'hp' ? '적:체력' : '적:다수';
 }
 const PAD = {
@@ -525,7 +525,11 @@ function toggleFever() {                              // 모아 둔 필살 시�
   g.feverOn = !g.feverOn; padLabels();
 }
 $('o-fever').onclick = toggleFever;
-$('o-hist').onclick = () => { cfg.hist = !cfg.hist; g.histT = 5; padLabels(); };
+$('o-hist').onclick = () => {                          // 적립한 힌트 1회를 써서 5초 표시
+  if (!cfg.hist && g.hints <= 0) { float('저장된 힌트가 없습니다', '#ff9100'); return; }
+  if (!cfg.hist) { g.hints--; g.histT = 5; }
+  cfg.hist = !cfg.hist; padLabels();
+};
 $('o-mob').onclick = () => { cfg.mob = cfg.mob === 'hp' ? 'count' : 'hp'; g.nextHp = 0; padLabels(); saveCfg(); };
 $('o-move').onclick = () => { cfg.move = cfg.move === 'side' ? 'chase' : 'side'; padLabels(); saveCfg(); };
 $('o-auto').onmousedown = e => e.preventDefault();
@@ -684,7 +688,7 @@ function resolveGate(gt) {
     sfx('bad');
     resultFx(false);
     g.enemies.push({x: 60 + Math.random() * (W - 120), y: -40, hp: 50, max: 50, v: 80,
-      vx: Math.random() < .5 ? -80 : 80, flash: 0, r: 34, special: true});   // 처치하면 히스토리 5초
+      vx: Math.random() < .5 ? -80 : 80, flash: 0, r: 34, special: true});   // 처치하면 힌트 1회 적립
     if (boss) {                                       // 보스 반격 + 회복
       g.player.hp -= 40; boss.hp = Math.min(boss.max, boss.hp + boss.max * 0.1); g.shake = 0.4;
       float('보스 반격 -40점', '#ff5252');
@@ -882,7 +886,7 @@ function update(dt) {
     else if (e.y > H + 40) e.hp = 0, e.escaped = true;
   }
   g.bullets = g.bullets.filter(b => !b.hit);
-  for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; sfx('boom'); if (e.bonus) { g.fever = Math.min(FEVER_CAP, g.fever + 10); banner('필살 +10초 저장', '보너스 처치', '#69f0ae'); sfx('combo'); } if (e.special) { cfg.hist = true; g.histT = 5; padLabels(); float('S 처치! 기록 5초', '#ffd740'); } explode(e); }
+  for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; sfx('boom'); if (e.bonus) { g.fever = Math.min(FEVER_CAP, g.fever + 10); banner('필살 +10초 저장', '보너스 처치', '#69f0ae'); sfx('combo'); } if (e.special) { g.hints++; padLabels(); float('S 처치! 힌트 +1', '#ffd740'); } explode(e); }
   g.enemies = g.enemies.filter(e => e.hp > 0);
   if (p.hp <= 0) mode = 'over';
 
