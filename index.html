@@ -256,15 +256,9 @@ function sfx(name) {
 const BOSS_TIME = 30, BOSS_Y = 170;
 const BOSS_CHARGE = 110;                       // 돌진 속도: 일반 적 평균 속도와 동일, px/s (속도 설정 비례)
 function banner(big, sub, color) { g.banner = {big, sub, color, life: 2}; }
-// 보스 체력: 30초 동안 모두 맞혀도 약 25%가 되도록 병력·발사 속도에 비례 (정답 1번 = 25%)
-const bossMax = () => Math.round(15 * g.player.squad * cfg.fire / 100) * 100;
-function fitBoss() {                             // 보스전 중 병력이 바뀌면 남은 비율을 유지하며 다시 계산
-  const b = g.boss, max = bossMax();
-  if (!b || max === b.max) return;
-  b.hp = Math.max(1, Math.round(b.hp / b.max * max)); b.max = max;
-}
 function spawnBoss() {
-  const max = bossMax();
+  // 체력(등장 때 고정): 전투 중 늘어날 병력 3명을 미리 반영 (최대 10명), 발사 속도에 비례. 정답 1번 = 25%
+  const max = Math.round(15 * Math.min(10, g.player.squad + 3) * cfg.fire / 100) * 100;
   g.boss = {x: W / 2, y: BOSS_Y, vx: 90, hp: max, max, time: BOSS_TIME, flash: 0};
   banner('BOSS!', '정답을 맞혀 필살탄을 쏘세요', '#ff5252');
   sfx('boss');
@@ -284,7 +278,6 @@ function hitBoss(dmg) {
 function updateBoss(dt, run) {
   const b = g.boss;
   if (!b) return;
-  fitBoss();
   b.flash -= dt;
   if (!b.charge) {
     b.x += b.vx * dt;
@@ -683,7 +676,6 @@ function resolveGate(gt) {
     resultFx(true);
     if (++g.combo >= 3) { g.fever = Math.min(FEVER_CAP, g.fever + 7); banner(g.combo + ' COMBO!', '필살 +7초 저장 (필살 버튼으로 사용)', '#ff9100'); sfx('combo'); }
     if (boss) {                                       // 필살탄: 보스 체력 25%
-      fitBoss();                                      // 방금 늘어난 병력부터 반영
       for (let i = 0; i < 20; i++) burst(g.player.x + (boss.x - g.player.x) * i / 20, g.player.y + (boss.y - g.player.y) * i / 20, 6, '#69f0ae', 200);
       sfx('boom');
       hitBoss(boss.max * 0.25);
