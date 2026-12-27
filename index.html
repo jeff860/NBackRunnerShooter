@@ -288,7 +288,8 @@ function spawnBoss() {
 function hitBoss(dmg, size, color) {
   const b = g.boss;
   b.hp -= dmg; b.flash = 0.06;
-  dmgPop(b.x, b.y - 60, dmg, color || (dmg >= 10 ? '#69f0ae' : '#ffeb3b'), size || (dmg >= 10 ? 30 : 16));
+  if (size) dmgPop(b.x, b.y - 60, dmg, color, size);       // 미사일: 지정 크기
+  else hitPop(b, b.y - 60, dmg, '#ffeb3b');
   if (b.hp > 0) return;
   g.boss = null;
   g.score += 1000; g.player.hp += 50; g.player.squad = Math.min(10, g.player.squad + 2);
@@ -912,6 +913,17 @@ function explode(e) {                                 // 적 처치: 섬광 + �
 function dmgPop(x, y, n, color, size) {               // 맞은 자리에 떠오르는 피해 숫자
   g.floats.push({text: '-' + Math.round(n), color, x: x + (Math.random() - .5) * 20, y, size, vy: 90, life: size > 20 ? 0.9 : 0.6});
 }
+// 총알로 깎인 적·보스 체력: 크게 보이고, 0.2초 안의 연속 타격은 한 숫자로 합산
+const HIT_SIZE = 36, HIT_MERGE = 0.2;
+function hitPop(t, y, n, color) {
+  let f = t.pop;
+  if (f && g.t - f.born < HIT_MERGE) { f.n += n; f.text = '-' + Math.round(f.n); }
+  else {
+    dmgPop(t.x, y, n, color, HIT_SIZE);
+    f = t.pop = g.floats[g.floats.length - 1]; f.n = n; f.born = g.t;
+  }
+  f.punch = g.t;                                   // 맞을 때마다 순간적으로 커짐
+}
 function float(text, color) { g.floats.push({text, color, y: g.player.y - 60, life: 1.2}); }
 
 // ---------- 업데이트 ----------
@@ -1008,7 +1020,7 @@ function update(dt) {
       if (e.x < v.x0 + 35 || e.x > v.x1 - 35) { e.vx = -e.vx; e.x = clamp(e.x, v.x0 + 35, v.x1 - 35); }
     }
     for (const b of g.bullets)
-      if (!b.hit && e.hp > 0 && Math.abs(b.x - e.x) < 32 && Math.abs(b.y - e.y) < 32) { b.hit = true; e.hp -= b.dmg; e.flash = 0.06; dmgPop(e.x, e.y - e.r, b.dmg, '#ffeb3b', 16); burst(b.x, b.y, 2, '#ffeb3b', 160); }
+      if (!b.hit && e.hp > 0 && Math.abs(b.x - e.x) < 32 && Math.abs(b.y - e.y) < 32) { b.hit = true; e.hp -= b.dmg; e.flash = 0.06; hitPop(e, e.y - e.r, b.dmg, '#ffeb3b'); burst(b.x, b.y, 2, '#ffeb3b', 160); }
     e.flash -= dt;
     if (!e.bonus && e.hp > 0 && p.slots.some((s, i) => Math.hypot(e.x - p.x - s.x, e.y - p.y - s.y) < e.r + (i ? R_MATE : R_LEAD) + 10)) { p.hp -= e.hp; sfx('hurt'); dmgPop(p.x, p.y - 45, e.hp, '#ff5252', 30); e.hp = 0; e.escaped = true; if (e.max >= 10) g.shake = 0.4; burst(e.x, e.y, 30, '#ff5252', 300); }
     else if (e.y > H + 40) e.hp = 0, e.escaped = true;
@@ -1284,7 +1296,13 @@ function draw() {
 
   zoomIn();
   // 떠오르는 텍스트
-  for (const f of g.floats) { ctx.globalAlpha = Math.min(1, f.life); text(f.text, f.x ?? p.x, f.y, f.size || 20, f.color); ctx.globalAlpha = 1; }
+  for (const f of g.floats) {
+    const hit = f.punch !== undefined;
+    const size = (f.size || 20) * (hit ? 1 + Math.max(0, .1 - (g.t - f.punch)) * 5 : 1);
+    ctx.globalAlpha = Math.min(1, f.life * (hit ? 2 : 1));
+    if (hit) { ctx.font = `bold ${size}px sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 6; ctx.strokeStyle = '#3a0000'; ctx.strokeText(f.text, f.x, f.y); }   // 테두리로 또렷하게
+    text(f.text, f.x ?? p.x, f.y, size, f.color); ctx.globalAlpha = 1;
+  }
 
   // 게이트 도형: 적·총알·파티클에 가리지 않도록 마지막에 그림
   for (const gt of g.gates) {
