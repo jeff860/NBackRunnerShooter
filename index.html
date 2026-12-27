@@ -276,7 +276,7 @@ function sfx(name) {
 
 // ---------- 보스 ----------
 const BOSS_TIME = 30, BOSS_Y = 170;
-const BOSS_CHARGE = 110;                       // 돌진 속도: 일반 적 평균 속도와 동일, px/s (속도 설정 비례)
+const BOSS_CHARGE = 99;                        // 돌진 속도: 일반 적 평균 속도보다 10% 느림, px/s (속도 설정 비례)
 function banner(big, sub, color) { g.banner = {big, sub, color, life: 2}; }
 function spawnBoss() {
   // 체력(등장 때 고정): 전투 중 늘어날 병력 3명을 미리 반영 (최대 10명), 발사 속도에 비례. 정답 미사일 = 100 피해
