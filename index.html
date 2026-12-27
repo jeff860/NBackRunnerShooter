@@ -190,7 +190,7 @@ function reset(chal, real) {
     bullets: [], enemies: [], gates: [], floats: [], parts: [], shake: 0,
     fireT: 0, shots: 0, budget: 0, nextHp: 0, gateT: 0, seedLeft: n0, scroll: 0,   // 시작 라인 기억용 도형 N개 먼저
     hist: [], N: n0, win: [],             // 자극 기록, 현재 N, 최근 판정
-    correct: 0, total: 0, streak: 0, combo: 0, hold: 0, fx: null, top: 0, fever: 0, feverOn: false, bonusUsed: false, boss: null, maxN: 1, hints: 0,
+    correct: 0, total: 0, streak: 0, combo: 0, hold: 0, fx: null, top: 0, fever: 0, feverOn: false, bonusUsed: false, boss: null, maxN: 1, hints: 0, missiles: [],
   };
   g.maxN = n0;
 }
@@ -279,16 +279,16 @@ const BOSS_TIME = 30, BOSS_Y = 170;
 const BOSS_CHARGE = 110;                       // 돌진 속도: 일반 적 평균 속도와 동일, px/s (속도 설정 비례)
 function banner(big, sub, color) { g.banner = {big, sub, color, life: 2}; }
 function spawnBoss() {
-  // 체력(등장 때 고정): 전투 중 늘어날 병력 3명을 미리 반영 (최대 10명), 발사 속도에 비례. 정답 1번 = 25%
+  // 체력(등장 때 고정): 전투 중 늘어날 병력 3명을 미리 반영 (최대 10명), 발사 속도에 비례. 정답 미사일 = 100 피해
   const max = Math.round(15 * Math.min(10, g.player.squad + 3) * cfg.fire / 100) * 100;
   g.boss = {x: W / 2, y: BOSS_Y, vx: 90, hp: max, max, time: BOSS_TIME, flash: 0};
-  banner('BOSS!', '정답을 맞혀 필살탄을 쏘세요', '#ff5252');
+  banner('BOSS!', '정답을 맞혀 미사일을 쏘세요', '#ff5252');
   sfx('boss');
 }
-function hitBoss(dmg) {
+function hitBoss(dmg, size, color) {
   const b = g.boss;
   b.hp -= dmg; b.flash = 0.06;
-  dmgPop(b.x, b.y - 60, dmg, dmg >= 10 ? '#69f0ae' : '#ffeb3b', dmg >= 10 ? 30 : 16);
+  dmgPop(b.x, b.y - 60, dmg, color || (dmg >= 10 ? '#69f0ae' : '#ffeb3b'), size || (dmg >= 10 ? 30 : 16));
   if (b.hp > 0) return;
   g.boss = null;
   g.score += 1000; g.player.hp += 50; g.player.squad = Math.min(10, g.player.squad + 2);
@@ -749,11 +749,7 @@ function resolveGate(gt) {
     sfx('ok');
     resultFx(true);
     if (++g.combo >= 3) { g.fever = Math.min(FEVER_CAP, g.fever + 7); banner(g.combo + ' COMBO!', '필살 +7초 저장 (필살 버튼으로 사용)', '#ff9100'); sfx('combo'); }
-    if (boss) {                                       // 필살탄: 보스 체력 25%
-      for (let i = 0; i < 20; i++) burst(g.player.x + (boss.x - g.player.x) * i / 20, g.player.y + (boss.y - g.player.y) * i / 20, 6, '#69f0ae', 200);
-      sfx('boom');
-      hitBoss(boss.max * 0.25);
-    }
+    if (boss) launchMissile(gt.idx);                  // 맞힌 도형이 미사일이 되어 보스로
   } else {
     g.streak = 0; g.combo = 0;
     g.player.squad = Math.max(1, g.player.squad - 1);
@@ -842,6 +838,47 @@ function burst(x, y, n, color, sp) {
     g.parts.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.3 + Math.random() * 0.4, size: 2 + Math.random() * 4, color});
   }
 }
+// ---------- 정답 미사일: 맞힌 도형이 보스에게 날아감 ----------
+const MISSILE_DMG = 100, MISSILE_TIME = 0.6;
+function launchMissile(idx) {
+  const p = g.player;
+  g.missiles.push({idx, x0: p.x, y0: p.y - 30, x: p.x, y: p.y - 30, side: p.x < W / 2 ? -1 : 1, t: 0, a: -Math.PI / 2, boss: g.boss, tx: g.boss.x, ty: g.boss.y});
+  g.parts.push({ring: true, x: p.x, y: p.y - 30, r: 10, life: 0.35, max: 0.35, color: '#69f0ae', w: 8, sp: 260});
+  sfx('nup');
+}
+function updateMissiles(dt) {
+  for (const m of g.missiles) {
+    if (g.boss === m.boss) { m.tx = m.boss.x; m.ty = m.boss.y; }      // 움직이는 보스를 따라감
+    m.t = Math.min(1, m.t + dt / MISSILE_TIME);
+    const k = m.t * m.t * (1.6 - 0.6 * m.t), u = 1 - k;               // 천천히 떠올라 빨라짐
+    const cx = clamp(m.x0 + m.side * 200, 20, W - 20), cy = m.y0 - (m.y0 - m.ty) * 0.35;   // 휘어지는 궤적
+    const x = u * u * m.x0 + 2 * u * k * cx + k * k * m.tx, y = u * u * m.y0 + 2 * u * k * cy + k * k * m.ty;
+    if (x !== m.x || y !== m.y) m.a = Math.atan2(y - m.y, x - m.x);
+    m.x = x; m.y = y;
+    burst(x - Math.cos(m.a) * 22, y - Math.sin(m.a) * 22, 4, Math.random() < .5 ? '#ff9100' : '#ffeb3b', 90);   // 불꽃 꼬리
+    if (m.t >= 1) impact(m);
+  }
+  g.missiles = g.missiles.filter(m => m.t < 1);
+}
+function impact(m) {
+  explode({x: m.tx, y: m.ty, r: 70});
+  g.parts.push({flash: true, x: m.tx, y: m.ty, r: 90, life: 0.25, max: 0.25});
+  g.parts.push({ring: true, x: m.tx, y: m.ty, r: 30, life: 0.7, max: 0.7, color: '#69f0ae', w: 10, sp: 480});
+  burst(m.tx, m.ty, 60, '#69f0ae', 700);
+  g.shake = 0.6; sfx('boom'); sfx('combo');
+  if (g.boss && g.boss === m.boss) hitBoss(MISSILE_DMG, 64, '#ffd740');   // 날아가는 동안 처치됐으면 폭발만
+}
+function drawMissiles() {
+  for (const m of g.missiles) {
+    ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.a + Math.PI / 2);   // 위쪽이 진행 방향
+    ctx.fillStyle = '#ff9100'; ctx.beginPath(); ctx.moveTo(-9, 20); ctx.lineTo(0, 34 + Math.random() * 16); ctx.lineTo(9, 20); ctx.fill();
+    ctx.fillStyle = '#e0e8ff'; ctx.beginPath(); ctx.moveTo(0, -36); ctx.lineTo(16, -12); ctx.lineTo(16, 20); ctx.lineTo(-16, 20); ctx.lineTo(-16, -12); ctx.fill();
+    ctx.fillStyle = '#ff5252'; ctx.beginPath(); ctx.moveTo(-16, 6); ctx.lineTo(-27, 24); ctx.lineTo(-16, 20); ctx.moveTo(16, 6); ctx.lineTo(27, 24); ctx.lineTo(16, 20); ctx.fill();
+    drawSym(m.idx, 0, 0, 12);                       // 맞힌 도형을 싣고 감
+    ctx.restore();
+  }
+}
+
 function explode(e) {                                 // 적 처치: 섬광 + 이중 충격파 + 불꽃 + 파편, 큰 적일수록 크게
   const k = clamp((e.r || 24) / 24, 0.8, 2.5);
   g.parts.push({flash: true, x: e.x, y: e.y, r: 30 * k, life: 0.18, max: 0.18});
@@ -933,6 +970,7 @@ function update(dt) {
     if (g.fever <= 0) { g.feverOn = false; padLabels(); }
   }
   updateBoss(dt, run);
+  updateMissiles(dt);
 
   // 위기 구제: 점수 30 이하가 되면 보너스 적 B (체력 30, 부딪혀도 감점 없음)
   if (p.hp > 30) g.bonusUsed = false;
@@ -1197,6 +1235,7 @@ function draw() {
     else { ctx.fillStyle = q.color; ctx.fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size); }
   }
   ctx.globalAlpha = 1;
+  drawMissiles();
 
   // 지정한 적 표시
   if (g.lock && (g.lock === g.boss || g.enemies.includes(g.lock))) {
