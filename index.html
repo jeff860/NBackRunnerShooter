@@ -41,6 +41,14 @@
   #pad.locked button:not(#o-quit):not(#o-fever):not(#o-hist):not(#o-pause){opacity:.5;cursor:default}
   #pad button#o-quit,#pad button#o-pause{position:fixed;left:6px;top:100px;width:auto;height:34px;padding:0 10px;cursor:pointer}
   #pad button#o-pause{top:140px}
+  #icons[hidden],#icon-bar[hidden]{display:none}
+  #icons button.ic{position:fixed;transform:translate(-50%,-50%);width:calc(52px * var(--ui,1));height:calc(52px * var(--ui,1));border-radius:50%;border:2px solid #9fb0d0;background:rgba(11,15,26,.6);color:#fff;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;touch-action:none;user-select:none;font-family:sans-serif}
+  #icons button.ic b{font-size:calc(19px * var(--ui,1));line-height:1.1}
+  #icons button.ic span{font-size:calc(10px * var(--ui,1));font-weight:bold;white-space:nowrap}
+  #icons button.ic.on{background:#ff9100;color:#000;border-color:#ffd180}
+  #icon-bar{position:fixed;left:50%;top:8px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;width:max-content;background:rgba(11,15,26,.94);border-radius:12px;padding:10px 12px;color:#e0e8ff;font:13px sans-serif;zoom:var(--ui,1)}
+  #icon-bar button{font-size:14px;font-weight:bold;padding:8px 14px;border-radius:8px;border:0;background:#2c3a5e;color:#fff;cursor:pointer}
+  #icon-bar button.main{background:#69f0ae;color:#06233a}
 </style>
 </head>
 <body>
@@ -89,6 +97,8 @@
       <button id="m-side">좌우 이동 + 하강</button>
       <button id="m-chase">나를 향해 하강</button>
     </div>
+    <label>게임 아이콘</label>
+    <button id="b-icons">아이콘 위치 편집</button>
     <label>N 실전 모드 난이도 (단계별)</label>
     <p>속도, 적 수, 통과 기준을 정합니다. 통과: 누적, 연속, 한 판 정답 중 하나만 채우면 됩니다.</p>
     <table id="t-rows"></table>
@@ -125,6 +135,18 @@
   <button id="o-snd"></button>
   <button id="o-quit">■ 중단</button>
   <button id="o-pause">⏸ 일시정지</button>
+</div>
+<div id="icons" hidden>
+  <button class="ic" id="i-pause"></button>
+  <button class="ic" id="i-quit"></button>
+  <button class="ic" id="i-hist"></button>
+  <button class="ic" id="i-fever"></button>
+  <button class="ic" id="i-shot"></button>
+  <div id="icon-bar" hidden>
+    <div>아이콘을 끌어서 옮기세요</div>
+    <div><button id="b-ireset">기본 위치로</button> <button class="main" id="b-idone">완료</button></div>
+    <div>완료 후 설정의 "저장"을 눌러야 적용됩니다</div>
+  </div>
 </div>
 <script>
 const W = 480;                              // 캔버스 폭
@@ -174,7 +196,7 @@ function reset(chal, real) {
 }
 
 // ---------- 저장 (IndexedDB, 닉네임별) ----------
-const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false, n: 1, sound: true, auto: true, mob: 'hp', cnt: 1, unlocked: 1, prog: {}, realUnlocked: 1, realProg: {}, realTune: null, skin: 'circle'};
+const DEFAULTS = {nick: 'Player', fire: 100, move: 'side', shot: 'aim', speed: 100, gap: 100, hist: false, n: 1, sound: true, auto: true, mob: 'hp', cnt: 1, unlocked: 1, prog: {}, realUnlocked: 1, realProg: {}, realTune: null, skin: 'circle', icons: null};
 let cfg = {...DEFAULTS}, db = null;
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const store = (name, rw) => db.transaction(name, rw ? 'readwrite' : 'readonly').objectStore(name);
@@ -430,7 +452,7 @@ $('s-nick').onchange = async e => {              // 기존 닉네임이면 그 �
   draft.nick = e.target.value.trim() || DEFAULTS.nick;
   const saved = db && await req(store('users').get(draft.nick));
   if (saved) draft = {...DEFAULTS, ...saved};
-  else { draft.unlocked = draft.realUnlocked = 1; draft.prog = {}; draft.realProg = {}; draft.realTune = null; }          // 새 닉네임은 도전 기록 없이 시작
+  else { draft.unlocked = draft.realUnlocked = 1; draft.prog = {}; draft.realProg = {}; draft.realTune = draft.icons = null; }          // 새 닉네임은 도전 기록 없이 시작
   fillSettings(); fillRtune();
 };
 $('b-save').onclick = async () => {
@@ -560,6 +582,54 @@ $('o-quit').onclick = () => {
   if (g.total) saveScore();                          // 푼 문제가 있으면 기록 남김
   restoreCfg(); mode = 'title'; g = null; $('pad').hidden = true; showPanel('main');
 };
+
+// ---------- 게임 아이콘 (위치는 화면 크기에 대한 비율, 설정에서 끌어 옮김) ----------
+const ICON_POS = {pause: [.09, .30], quit: [.09, .39], hist: [.09, .68], fever: [.09, .77], shot: [.09, .86]};
+const SHOT_NAME = {aim: '조준', front: '정면', focus: '집중', fan: '부채꼴'};
+let iconEdit = false;                            // 설정의 위치 편집 중
+const iconPos = id => (iconEdit ? draft : cfg).icons?.[id] ?? ICON_POS[id];
+const iconFace = {                               // [그림, 아래 글자, 켜짐]
+  pause: () => g?.paused ? ['▶', '계속', true] : ['⏸', '정지'],
+  quit:  () => ['■', mode === 'play' && performance.now() - quitAt <= 2000 ? '한 번 더' : '중단'],
+  hist:  () => ['💡', cfg.hist ? 'ON' : '×' + (g?.hints ?? 0), g && cfg.hist],
+  fever: () => ['💥', g && g.fever > 0 ? Math.ceil(g.fever / (cfg.speed / 100)) + '초' : '필살', g?.feverOn],
+  shot:  () => ['🎯', SHOT_NAME[(iconEdit ? draft : cfg).shot]],
+};
+const iconAct = {
+  pause: togglePause,
+  quit:  () => $('o-quit').onclick(),
+  hist:  () => { if (mode === 'play') $('o-hist').onclick(); },
+  fever: toggleFever,
+  shot:  () => { if (mode === 'play') $('pad').querySelector('input[value="' + SHOTS[(SHOTS.indexOf(cfg.shot) + 1) % SHOTS.length] + '"]').click(); },
+};
+function updateIcons() {                         // 매 프레임: 보이기·위치·표시 갱신
+  $('icons').hidden = !(mode === 'play' || iconEdit);
+  $('icon-bar').hidden = !iconEdit;
+  if ($('icons').hidden) return;
+  const r = cv.getBoundingClientRect();
+  for (const id in ICON_POS) {
+    const el = $('i-' + id), [x, y] = iconPos(id), [pic, label, on] = iconFace[id]();
+    el.style.left = r.left + x * r.width + 'px'; el.style.top = r.top + y * r.height + 'px';
+    el.classList.toggle('on', !!on);
+    const html = '<b>' + pic + '</b><span>' + label + '</span>';
+    if (el.dataset.face !== html) { el.dataset.face = html; el.innerHTML = html; }
+  }
+}
+for (const id in ICON_POS) {
+  const el = $('i-' + id);
+  el.onmousedown = e => e.preventDefault();
+  el.onclick = () => { if (!iconEdit) iconAct[id](); };
+  el.addEventListener('pointerup', e => { if (e.pointerType === 'touch' && !e.isPrimary) el.click(); });
+  el.addEventListener('pointerdown', e => { if (iconEdit) el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', e => {
+    if (!iconEdit || !el.hasPointerCapture(e.pointerId)) return;
+    const r = cv.getBoundingClientRect();
+    draft.icons = {...draft.icons, [id]: [clamp((e.clientX - r.left) / r.width, .06, .94), clamp((e.clientY - r.top) / r.height, .08, .95)]};
+  });
+}
+$('b-icons').onclick = () => { iconEdit = true; showPanel(null); };
+$('b-idone').onclick = () => { iconEdit = false; showPanel('set'); };
+$('b-ireset').onclick = () => { draft.icons = null; };
 
 // ---------- 입력 ----------
 // overlay 버튼 단축키 (이동은 방향키/WASD, 필살은 F). 숫자 키는 − / + 쌍
@@ -1204,6 +1274,7 @@ function frame(now) {
     if (g.hold > 0) g.hold -= dt; else update(dt);
   }
   draw();
+  updateIcons();
   if (mode === 'over' && !g.overAt) { g.overAt = performance.now(); saveScore(); $('pad').hidden = true; }
   if (mode === 'play' && g.paused) overlay('일시정지', ['스페이스 키 또는 버튼으로 계속']);
   if (mode === 'over') gameOver();
