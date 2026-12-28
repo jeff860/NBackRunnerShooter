@@ -276,6 +276,7 @@ function sfx(name) {
 
 // ---------- 보스 ----------
 const BOSS_TIME = 30, BOSS_Y = 170;
+const BOSS_SLOW_TIME = 1, BOSS_SLOW_RATE = 0.25;   // 보스 처치 직후 1초 동안 1/4 속도
 const BOSS_CHARGE = 99;                        // 돌진 속도: 일반 적 평균 속도보다 10% 느림, px/s (속도 설정 비례)
 function banner(big, sub, color) { g.banner = {big, sub, color, life: 2}; }
 function spawnBoss() {
@@ -288,10 +289,14 @@ function spawnBoss() {
 function hitBoss(dmg, size, color) {
   const b = g.boss;
   b.hp -= dmg; b.flash = 0.06;
-  if (size) dmgPop(b.x, b.y - 60, dmg, color, size);       // 미사일: 지정 크기
+  if (size) {                                              // 미사일: 지정 크기, 튀어나오며 오래 남음
+    dmgPop(b.x, b.y - 60, dmg, color, size);
+    Object.assign(g.floats[g.floats.length - 1], {punch: g.t, life: 1.6, vy: 45});
+  }
   else hitPop(b, b.y - 60, dmg, '#ffeb3b');
   if (b.hp > 0) return;
   g.boss = null;
+  g.slow = BOSS_SLOW_TIME;
   g.score += 1000; g.player.hp += 50; g.player.squad = Math.min(10, g.player.squad + 2);
   for (let i = 0; i < 5; i++) burst(b.x + (Math.random() - .5) * 90, b.y + (Math.random() - .5) * 90, 40, i % 2 ? '#ff9100' : '#fff', 450);
   g.parts.push({ring: true, x: b.x, y: b.y, r: 30, life: 0.6});
@@ -852,7 +857,7 @@ function toWorld(sx, sy) { const z = zoomNow(); return [W / 2 + (sx - W / 2) / z
 function zoomIn() { const z = zoomNow(); ctx.save(); ctx.translate(W / 2, H); ctx.scale(z, z); ctx.translate(-W / 2, -H); }
 
 // ---------- 정답 미사일: 맞힌 도형이 보스에게 날아감 ----------
-const MISSILE_DMG = 100, MISSILE_TIME = 0.6, MISSILE_SIZE = 2;
+const MISSILE_DMG = 500, MISSILE_TIME = 0.6, MISSILE_SIZE = 2;
 function launchMissile(idx) {
   const p = g.player;
   g.missiles.push({idx, x0: p.x, y0: p.y - 30, x: p.x, y: p.y - 30, side: p.x < W / 2 ? -1 : 1, t: 0, a: -Math.PI / 2, boss: g.boss, tx: g.boss.x, ty: g.boss.y});
@@ -879,7 +884,7 @@ function impact(m) {
   g.parts.push({ring: true, x: m.tx, y: m.ty, r: 30, life: 0.7, max: 0.7, color: '#69f0ae', w: 10, sp: 480});
   burst(m.tx, m.ty, 60, '#69f0ae', 700);
   g.shake = 0.6; sfx('boom'); sfx('combo');
-  if (g.boss && g.boss === m.boss) hitBoss(MISSILE_DMG, 64, '#ffd740');   // 날아가는 동안 처치됐으면 폭발만
+  if (g.boss && g.boss === m.boss) hitBoss(MISSILE_DMG, 120, '#ffd740');   // 날아가는 동안 처치됐으면 폭발만
 }
 function drawMissiles() {
   for (const m of g.missiles) {
@@ -1351,7 +1356,9 @@ function gameOver() {
 function frame(now) {
   const dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
   if (mode === 'play' && !g.paused) {
-    if (g.hold > 0) g.hold -= dt; else update(dt);
+    if (g.hold > 0) g.hold -= dt;
+    else if (g.slow > 0) { g.slow -= dt; update(dt * BOSS_SLOW_RATE); }
+    else update(dt);
   }
   draw();
   updateIcons();
