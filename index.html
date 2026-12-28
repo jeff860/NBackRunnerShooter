@@ -280,7 +280,7 @@ const BOSS_CHARGE = 99;                        // 돌진 속도: 일반 적 평�
 function banner(big, sub, color) { g.banner = {big, sub, color, life: 2}; }
 function spawnBoss() {
   // 체력(등장 때 고정): 전투 중 늘어날 병력 3명을 미리 반영 (최대 10명), 발사 속도에 비례. 정답 미사일 = 100 피해
-  const max = Math.round(15 * Math.min(10, g.player.squad + 3) * cfg.fire / 100) * 100;
+  const max = Math.round(10 * Math.min(10, g.player.squad + 3) * cfg.fire / 100) * 100;
   g.boss = {x: W / 2, y: BOSS_Y, vx: 90, hp: max, max, time: BOSS_TIME, flash: 0};
   banner('BOSS!', '정답을 맞혀 미사일을 쏘세요', '#ff5252');
   sfx('boss');
