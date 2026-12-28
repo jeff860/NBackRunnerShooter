@@ -280,8 +280,8 @@ const BOSS_SLOW_TIME = 1, BOSS_SLOW_RATE = 0.25;   // 보스 처치 직후 1초 
 const BOSS_CHARGE = 99;                        // 돌진 속도: 일반 적 평균 속도보다 10% 느림, px/s (속도 설정 비례)
 function banner(big, sub, color) { g.banner = {big, sub, color, life: 2}; }
 function spawnBoss() {
-  // 체력(등장 때 고정): 전투 중 늘어날 병력 3명을 미리 반영 (최대 10명), 발사 속도에 비례. 정답 미사일 = 100 피해
-  const max = Math.round(10 * Math.min(10, g.player.squad + 3) * cfg.fire / 100) * 100;
+  // 체력(등장 때 고정): 전투 중 늘어날 병력 3명을 미리 반영 (최대 10명), 발사 속도에 비례. 정답 미사일 = MISSILE_DMG 피해
+  const max = Math.round(5 * Math.min(10, g.player.squad + 3) * cfg.fire / 100) * 100;
   g.boss = {x: W / 2, y: BOSS_Y, vx: 90, hp: max, max, time: BOSS_TIME, flash: 0};
   banner('BOSS!', '정답을 맞혀 미사일을 쏘세요', '#ff5252');
   sfx('boss');
@@ -780,7 +780,7 @@ function resolveGate(gt) {
   }
   if (!boss && g.total % 10 === 0) spawnBoss();
   padLabels();                                      // 병력 수 표시 갱신
-  if (g.player.hp <= 0) mode = 'over';
+  if (g.player.hp <= 0) die();
 }
 
 function showN(label, color) { banner('N = ' + g.N, 'N-Back ' + label, color); if (label === '상승!') sfx('nup'); }   // N 변경 알림
@@ -857,7 +857,7 @@ function toWorld(sx, sy) { const z = zoomNow(); return [W / 2 + (sx - W / 2) / z
 function zoomIn() { const z = zoomNow(); ctx.save(); ctx.translate(W / 2, H); ctx.scale(z, z); ctx.translate(-W / 2, -H); }
 
 // ---------- 정답 미사일: 맞힌 도형이 보스에게 날아감 ----------
-const MISSILE_DMG = 500, MISSILE_TIME = 0.6, MISSILE_SIZE = 2;
+const MISSILE_DMG = 1000, MISSILE_TIME = 0.6, MISSILE_SIZE = 2;
 function launchMissile(idx) {
   const p = g.player;
   g.missiles.push({idx, x0: p.x, y0: p.y - 30, x: p.x, y: p.y - 30, side: p.x < W / 2 ? -1 : 1, t: 0, a: -Math.PI / 2, boss: g.boss, tx: g.boss.x, ty: g.boss.y});
@@ -1028,7 +1028,7 @@ function update(dt) {
   g.bullets = g.bullets.filter(b => !b.hit);
   for (const e of g.enemies) if (e.hp <= 0 && !e.escaped) { g.kills++; g.score += 10; sfx('boom'); if (e.bonus) { g.fever = Math.min(FEVER_CAP, g.fever + 10); banner('필살 +10초 저장', '보너스 처치', '#69f0ae'); sfx('combo'); } if (e.special) { g.hints++; padLabels(); float('S 처치! 힌트 +1', '#ffd740'); } explode(e); }
   g.enemies = g.enemies.filter(e => e.hp > 0);
-  if (p.hp <= 0) mode = 'over';
+  if (p.hp <= 0) die();
 
   // 게이트
   for (const gt of g.gates) {
@@ -1353,14 +1353,36 @@ function gameOver() {
   text('다른 곳 탭 / Space 로 메뉴', W / 2, 500, 17, '#9fb0d0');
 }
 
+// ---------- 죽는 순간: 1초 슬로우로 체력이 깎이는 것을 보여준 뒤 게임오버 ----------
+const DIE_TIME = 1;
+function die() {
+  if (g.dying !== undefined) return;
+  g.dying = DIE_TIME; g.dieFrom = Math.max(0, g.lastHp ?? 0); g.shake = 0.6;
+}
+function drawDeath() {
+  const left = g.dieFrom * Math.max(0, 1 - (DIE_TIME - g.dying) / (DIE_TIME * 0.7));   // 0.7초에 걸쳐 0까지
+  const w = 300, x = W / 2 - w / 2;
+  ctx.fillStyle = 'rgba(120,0,0,.3)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#000a'; ctx.fillRect(x, 420, w, 26);
+  ctx.fillStyle = '#ff5252'; ctx.fillRect(x, 420, w * Math.min(1, left / Math.max(100, g.dieFrom)), 26);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeRect(x, 420, w, 26);
+  text('체력 ' + Math.ceil(left), W / 2, 400, 56, '#fff');
+  text('-' + Math.round(g.dieFrom), W / 2, 500, 44, '#ff5252');
+}
+
 function frame(now) {
   const dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
   if (mode === 'play' && !g.paused) {
-    if (g.hold > 0) g.hold -= dt;
+    if (g.dying > 0) {
+      g.dying -= dt; update(dt * BOSS_SLOW_RATE); g.player.hp = Math.min(0, g.player.hp);   // 죽는 동안은 되살아나지 않음
+      if (g.dying <= 0) mode = 'over';
+    }
+    else if ((g.lastHp = g.player.hp, g.hold > 0)) g.hold -= dt;
     else if (g.slow > 0) { g.slow -= dt; update(dt * BOSS_SLOW_RATE); }
     else update(dt);
   }
   draw();
+  if (mode === 'play' && g.dying > 0) drawDeath();
   updateIcons();
   if (mode === 'over' && !g.overAt) { g.overAt = performance.now(); saveScore(); $('pad').hidden = true; }
   if (mode === 'play' && g.paused) overlay('일시정지', ['스페이스 키 또는 버튼으로 계속']);
