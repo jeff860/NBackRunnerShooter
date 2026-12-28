@@ -761,8 +761,8 @@ function resolveGate(gt) {
     resultFx(false);
     g.enemies.push({x: 60 + Math.random() * (W - 120), y: view().y0 - 40, hp: 50, max: 50, v: 80,
       vx: Math.random() < .5 ? -80 : 80, flash: 0, r: 34, special: true});   // 처치하면 힌트 1회 적립
-    if (boss) {                                       // 보스 반격 + 회복
-      g.player.hp -= 40; boss.hp = Math.min(boss.max, boss.hp + boss.max * 0.1); g.shake = 0.4;
+    if (boss) {                                       // 보스 반격
+      g.player.hp -= 40; g.shake = 0.4;
       float('보스 반격 -40점', '#ff5252');
     }
   }
