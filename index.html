@@ -857,7 +857,7 @@ function toWorld(sx, sy) { const z = zoomNow(); return [W / 2 + (sx - W / 2) / z
 function zoomIn() { const z = zoomNow(); ctx.save(); ctx.translate(W / 2, H); ctx.scale(z, z); ctx.translate(-W / 2, -H); }
 
 // ---------- 정답 미사일: 맞힌 도형이 보스에게 날아감 ----------
-const MISSILE_DMG = 1000, MISSILE_TIME = 0.6, MISSILE_SIZE = 2;
+const MISSILE_DMG = 700, MISSILE_TIME = 0.6, MISSILE_SIZE = 2;
 function launchMissile(idx) {
   const p = g.player;
   g.missiles.push({idx, x0: p.x, y0: p.y - 30, x: p.x, y: p.y - 30, side: p.x < W / 2 ? -1 : 1, t: 0, a: -Math.PI / 2, boss: g.boss, tx: g.boss.x, ty: g.boss.y});
